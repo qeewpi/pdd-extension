@@ -37,15 +37,16 @@
    - **Always ask before applying changes** to `src/`, `public/`, or running a production build whenever there is any ambiguity between preview vs. production.
 
 ## 3. Deterministic UI/UX Harmony Pipeline
-Mechanical UI/UX hygiene, symmetry, alignment, and WCAG AA contrast are enforced automatically via `npm run check` (`lint` + `typecheck` + `build` + `check:ui`):
+Mechanical UI/UX hygiene, symmetry, alignment, and WCAG AA contrast are enforced automatically via `prebuild` (`npm run lint && npm run typecheck` before every `npm run build`) and `npm run check` (`npm run build && npm run check:ui`):
 
 - **Layer 1 — Static Code & Token Discipline (`npm run lint`):**
   - Custom generic plugin [eslint-rules/ui-harmony.mjs](../eslint-rules/ui-harmony.mjs) + [eslint.config.mjs](../eslint.config.mjs):
     - `ui-harmony/no-raw-form-controls` — use UI library primitives instead of raw `<button>`, `<input>`, `<select>`, `<textarea>`.
     - `ui-harmony/no-hardcoded-colors` — enforce semantic tokens / CSS variables for Light & Dark symmetry.
     - `ui-harmony/no-arbitrary-scale-values` — enforce `4px` spatial rhythm and type/radius scale discipline.
-    - `ui-harmony/no-undefined-css-tokens` — validate `utility-*` classes against CSS variables in `src/styles/*.css`.
+    - `ui-harmony/no-undefined-css-tokens` — validate `utility-*` classes and `var(--*)` CSS custom properties against `src/styles/*.css` and `--mantine-*`.
     - `ui-harmony/icon-button-accessible-name` — require `aria-label`, `aria-labelledby`, or `title` on icon-only buttons.
+    - `ui-harmony/typography-hierarchy` — use `<Title order={1..6}>` instead of raw `<h1>`–`<h6>` and keep inline `fontSize` on the type ramp.
   - Plus `eslint-plugin-react-hooks` (prevents hook-order `#310`) and `eslint-plugin-jsx-a11y`.
 - **Layer 2 — Rendered Geometry & Contrast (`npm run check:ui`):**
   - Playwright + `axe-core` suite in [scripts/check-ui-harmony.mjs](../scripts/check-ui-harmony.mjs) sweeps Dashboard (`1280×900`) and Sidebar (`400×800`) in both Light & Dark modes:

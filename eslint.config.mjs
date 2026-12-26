@@ -56,9 +56,10 @@ export default [
       // Generic UI/UX & Visual Harmony Rules
       "ui-harmony/no-raw-form-controls": "error",
       "ui-harmony/no-hardcoded-colors": "error",
-      "ui-harmony/no-arbitrary-scale-values": "warn",
+      "ui-harmony/no-arbitrary-scale-values": "error",
       "ui-harmony/no-undefined-css-tokens": "error",
       "ui-harmony/icon-button-accessible-name": "error",
+      "ui-harmony/typography-hierarchy": "error",
     },
   },
   {

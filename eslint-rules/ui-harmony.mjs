@@ -7,12 +7,15 @@
  *  3. no-arbitrary-scale-values  — Enforce 4px spatial rhythm & type/radius scale discipline
  *  4. no-undefined-css-tokens    — Catch undefined utility-* classes and var(--*) tokens before silent fallback
  *  5. icon-button-accessible-name— Require aria-label / title on icon-only ActionIcon & Button components
+ *  6. typography-hierarchy       — Use <Title order={...}> instead of raw <h1>–<h6> and keep fontSize on the type ramp
  */
 
 import fs from "node:fs";
 import path from "node:path";
 
 const RAW_CONTROLS = new Set(["button", "input", "select", "textarea"]);
+const RAW_HEADINGS = new Set(["h1", "h2", "h3", "h4", "h5", "h6"]);
+const ALLOWED_FONT_SIZES_PX = new Set([10, 11, 12, 14, 16, 18, 20, 24, 30, 36]);
 const ICON_BUTTON_COMPONENTS = new Set(["ActionIcon", "CloseButton"]);
 
 const COLOR_PROP_NAMES = new Set([
@@ -344,46 +347,91 @@ export const uiHarmonyPlugin = {
     },
 
     /**
-     * 4. Catch undefined utility-* Tailwind classes (e.g. utility-success-*) and unknown CSS tokens.
+     * 4. Catch undefined utility-* Tailwind classes (e.g. utility-success-*) and unknown var(--*) tokens.
      */
     "no-undefined-css-tokens": {
       meta: {
         type: "problem",
         docs: {
           description:
-            "Validate utility-* Tailwind color classes against defined CSS tokens to prevent silent fallback to currentColor.",
+            "Validate utility-* Tailwind color classes and var(--*) CSS custom properties against defined tokens to prevent silent fallback.",
         },
         schema: [],
       },
       create(context) {
-        const { utilityColorScales } = getCssTokens(context.cwd);
-        if (utilityColorScales.size === 0) return {};
+        const { tokens, utilityColorScales } = getCssTokens(context.cwd);
+
+        const checkCssVarRefs = (node, str) => {
+          const matches = str.matchAll(/var\(\s*(--[a-zA-Z0-9_-]+)/g);
+          for (const match of matches) {
+            const varName = match[1];
+            // Allow Mantine runtime vars and font vars
+            if (
+              varName.startsWith("--mantine-") ||
+              varName.startsWith("--font-") ||
+              varName === "--spacing" ||
+              tokens.has(varName)
+            ) {
+              continue;
+            }
+            context.report({
+              node,
+              message: `Undefined CSS variable "${varName}" — not found in src/styles/*.css or --mantine-* tokens.`,
+            });
+          }
+        };
 
         return {
           JSXAttribute(node) {
-            if (
-              node.name.type !== "JSXIdentifier" ||
-              node.name.name !== "className"
-            ) {
+            if (node.name.type !== "JSXIdentifier") return;
+            const attrName = node.name.name;
+
+            if (attrName === "className") {
+              const cls = getStringValue(node.value);
+              if (!cls) return;
+
+              if (utilityColorScales.size > 0) {
+                const matches = cls.matchAll(
+                  /\b(?:bg|text|border|ring|fill|stroke)-(utility-[a-z]+-\d+)\b/g
+                );
+                for (const match of matches) {
+                  const token = match[1];
+                  if (!utilityColorScales.has(token)) {
+                    const hint = token.startsWith("utility-success-")
+                      ? ` Did you mean "${token.replace("utility-success-", "utility-green-")}"?`
+                      : "";
+                    context.report({
+                      node,
+                      message: `Undefined utility token "${match[0]}" — missing CSS tokens silently fall back to currentColor.${hint}`,
+                    });
+                  }
+                }
+              }
+              checkCssVarRefs(node, cls);
               return;
             }
-            const cls = getStringValue(node.value);
-            if (!cls) return;
 
-            const matches = cls.matchAll(
-              /\b(?:bg|text|border|ring|fill|stroke)-(utility-[a-z]+-\d+)\b/g
-            );
-            for (const match of matches) {
-              const token = match[1];
-              if (!utilityColorScales.has(token)) {
-                const hint = token.startsWith("utility-success-")
-                  ? ` Did you mean "${token.replace("utility-success-", "utility-green-")}"?`
-                  : "";
-                context.report({
-                  node,
-                  message: `Undefined utility token "${match[0]}" — missing CSS tokens silently fall back to currentColor.${hint}`,
-                });
+            if (
+              attrName === "style" &&
+              node.value?.type === "JSXExpressionContainer" &&
+              node.value.expression.type === "ObjectExpression"
+            ) {
+              for (const prop of node.value.expression.properties) {
+                if (
+                  prop.type === "Property" &&
+                  prop.value.type === "Literal" &&
+                  typeof prop.value.value === "string" &&
+                  prop.value.value.includes("var(")
+                ) {
+                  checkCssVarRefs(prop, prop.value.value);
+                }
               }
+              return;
+            }
+
+            const strVal = getStringValue(node.value);
+            if (strVal && strVal.includes("var(")) {
+              checkCssVarRefs(node, strVal);
             }
           },
         };
@@ -414,6 +462,73 @@ export const uiHarmonyPlugin = {
                 node,
                 message: `<${name}> must specify aria-label, aria-labelledby, or title for keyboard and screen-reader accessibility.`,
               });
+            }
+          },
+        };
+      },
+    },
+
+    /**
+     * 6. Enforce typography hierarchy: use <Title order={1..6}> instead of raw <h1>–<h6> and keep inline fontSize on the type ramp.
+     */
+    "typography-hierarchy": {
+      meta: {
+        type: "suggestion",
+        docs: {
+          description:
+            "Use Mantine <Title order={1..6}> instead of raw <h1>–<h6> and keep inline fontSize values on the theme typography scale.",
+        },
+        schema: [],
+      },
+      create(context) {
+        return {
+          JSXOpeningElement(node) {
+            const name = getJsxName(node.name);
+            if (name && RAW_HEADINGS.has(name)) {
+              const order = name.slice(1);
+              context.report({
+                node,
+                message: `Avoid raw <${name}> — use <Title order={${order}}> so headings inherit the theme typography hierarchy and line-height.`,
+              });
+            }
+          },
+          JSXAttribute(node) {
+            if (
+              node.name.type !== "JSXIdentifier" ||
+              node.name.name !== "style" ||
+              node.value?.type !== "JSXExpressionContainer" ||
+              node.value.expression.type !== "ObjectExpression"
+            ) {
+              return;
+            }
+            for (const prop of node.value.expression.properties) {
+              if (prop.type !== "Property") continue;
+              const keyName =
+                prop.key.type === "Identifier" ? prop.key.name : null;
+              if (keyName !== "fontSize") continue;
+
+              if (
+                prop.value.type === "Literal" &&
+                typeof prop.value.value === "number"
+              ) {
+                if (!ALLOWED_FONT_SIZES_PX.has(prop.value.value)) {
+                  context.report({
+                    node: prop,
+                    message: `Off-scale style.fontSize={${prop.value.value}} — use a theme text size (xs/sm/md/lg/xl) or standard ramp step (12, 14, 16, 18, 20, 24px).`,
+                  });
+                }
+              } else if (
+                prop.value.type === "Literal" &&
+                typeof prop.value.value === "string"
+              ) {
+                const pxMatch = prop.value.value.match(/^(\d+(?:\.\d+)?)px$/);
+                if (pxMatch && !ALLOWED_FONT_SIZES_PX.has(Number(pxMatch[1]))) {
+                  context.report({
+                    node: prop,
+                    message: `Off-scale style.fontSize="${prop.value.value}" — use a theme text size (xs/sm/md/lg/xl) or standard ramp step (12, 14, 16, 18, 20, 24px).`,
+                  });
+                }
+              }
             }
           },
         };
