@@ -1658,6 +1658,7 @@ export function PriceCompareView({
                   key={ic}
                   variant={editIcon === ic ? "light" : "default"}
                   size="lg"
+                  aria-label={`Select icon ${ic}`}
                   onClick={() => setEditIcon(ic)}
                 >
                   <Text size="md">{ic}</Text>

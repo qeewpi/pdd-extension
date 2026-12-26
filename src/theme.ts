@@ -7,7 +7,7 @@ import { Anchor, createTheme } from "@mantine/core";
  */
 export const mantineTheme = createTheme({
   primaryColor: "red",
-  primaryShade: { light: 7, dark: 7 },
+  primaryShade: { light: 8, dark: 8 },
   defaultRadius: "md",
   fontFamily:
     '"Geist Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',

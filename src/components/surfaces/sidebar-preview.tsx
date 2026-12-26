@@ -265,21 +265,11 @@ export function SidebarPreview({
                     disabled={!extractStatus}
                   >
                     <Badge
-                      variant="light"
+                      variant="dot"
                       color="green"
                       size="sm"
                       maw={180}
                       style={{ minWidth: 0, maxWidth: "100%" }}
-                      leftSection={
-                        <Box
-                          style={{
-                            width: 6,
-                            height: 6,
-                            borderRadius: "50%",
-                            backgroundColor: "var(--mantine-color-green-6)",
-                          }}
-                        />
-                      }
                     >
                       {statusLabel}
                     </Badge>

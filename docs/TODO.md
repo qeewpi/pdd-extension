@@ -54,3 +54,15 @@
 - **Status:** To Do
 - **Context:** The tooltip/description text `"Opens each product page sequentially to fetch brand & full services (slower)."` is now outdated since the enrichment pass also auto-opens the SKU drawer and walks variation combinations to fetch individual SKU prices when `window.rawData` is `null`.
 - **Action:** Update the UI copy to reflect that it fetches brand, services, and individual SKU variations/prices (and note that it's slower).
+
+
+### Table Pagination (Price Comparison)
+- **Status:** To Do
+- Add pagination using Untitled UI's vanilla pagination component instead of rendering all rows at once.
+
+
+### Table Column Resize UX (All Tables)
+- **Status:** To Do
+- Double-click a column divider to reset width to `defaultWidth` (or auto-fit content), backed by controlled column width state in React Aria.
+- Extend the **Columns** menu **Reset default** action to reset both column visibility and widths.
+- Persist custom column widths per table in `localStorage` / extension storage across reloads.

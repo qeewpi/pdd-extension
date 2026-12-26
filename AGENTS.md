@@ -1,15 +1,17 @@
 # AGENTS.md — PDD Firefox Extension Project Guidelines
 
 ## 1. Design System (Single Source of Truth)
-- **Always follow [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md)** for all UI, Untitled UI component usage, spacing, sizing, typography, semantic color tokens (Light/Dark `.dark-mode`), empty states, sidebar patterns, and HTML preview / approval rules.
-- Do not duplicate or override UI principles here — update `docs/DESIGN_SYSTEM.md` whenever a new UI standard or correction is learned.
+- **Deterministic pipeline owns mechanics; [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) owns UX & taste:** Rely on `npm run check` for tokens, scale, symmetry, and a11y; follow `docs/DESIGN_SYSTEM.md` for UX patterns, terminology, empty states, and preview/approval rules.
+- **Self-Improving Deterministic Pipeline:** Whenever the user points out a UI issue, visual/symmetry mistake, or design convention to remember and avoid repeating, **proactively offer to encode it into the deterministic pipeline** (Layer 1 ESLint in `eslint-rules/ui-harmony.mjs` for static code/token/a11y rules, or Layer 2 Playwright in `scripts/check-ui-harmony.mjs` for rendered geometry/symmetry/contrast checks) — and update `docs/DESIGN_SYSTEM.md` for any rule that is subjective or needs documentation. Do not duplicate UI principles in `AGENTS.md`.
 
 ## 2. Preview & Approval Rule
-- **Always use a 1:1 HTML preview** (with Light/Dark mode toggle and full surrounding context — never ASCII/text mockups) for UI previews, and **always ask before applying changes** to `src/`, `public/`, or running a production build. See Section 5 of [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md#5-critical-learnings--ui-conventions).
+- **Always use a 1:1 HTML preview** (with Light/Dark mode toggle and full surrounding context — never ASCII/text mockups) for UI previews, and **always ask before applying changes** to `src/`, `public/`, or running a production build. See Section 2 of [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md#2-ux--product-conventions).
 - **Keep the active HTML preview in sync:** Whenever the user requests a UI tweak or refinement during review, update the HTML preview first so they can visually inspect the updated result before reviewing code changes.
 
 ## 3. Verification & Extension Build
-- After **any** approved code, UI, token, or extension change (`src/`, `public/`, `vite.config.ts`, or HTML entrypoints), always run `npm run typecheck` and `npm run build` to verify zero TypeScript/CSS errors and keep `dist/` up to date for loading/reloading in Firefox.
+- After **any** approved code, UI, token, or extension change (`src/`, `public/`, `vite.config.ts`, or HTML entrypoints), run `npm run check` (which runs `npm run lint`, `npm run typecheck`, `npm run build`, and `npm run check:ui`) to deterministically verify UI/UX harmony, accessibility, zero TypeScript/CSS errors, and keep `dist/` up to date for loading/reloading in Firefox.
+  - **Layer 1 (`npm run lint`):** ESLint static UI/UX harmony rules (`eslint-rules/ui-harmony.mjs`), `react-hooks`, and `jsx-a11y`.
+  - **Layer 2 (`npm run check:ui`):** Playwright + `axe-core` rendered symmetry, alignment, overflow, hit-target, and Light/Dark WCAG AA contrast checks (`scripts/check-ui-harmony.mjs`).
 
 ## 4. Packaging & Publishing (`.xpi`)
 - **Output location:** Package built files from `dist/` into `release/pdd-extension-<version>.xpi` (with `manifest.json` at the zip root).

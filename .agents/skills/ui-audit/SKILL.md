@@ -12,6 +12,13 @@ Perform a strict, read-only design-system and layout audit of the target UI comp
 
 **Rule:** Never edit, create, or fix application source files during `ui-audit`. Audit first; fixing belongs strictly to `ui-fix`.
 
+## 0. Run Deterministic Checks First
+Before manually inspecting files, always run the deterministic UI/UX harmony suite:
+1. `npm run lint` — checks raw HTML form controls, hardcoded colors, off-grid arbitrary values, undefined CSS tokens, icon-button accessible names, `jsx-a11y`, and `react-hooks`.
+2. `npm run check:ui:report` — checks rendered horizontal overflow, same-row control height symmetry, table header-to-cell column alignment, interactive element overlap, hit-target/icon proportions, and Light/Dark WCAG AA contrast (`axe-core`).
+
+Include any deterministic errors/warnings directly in the report, then focus manual inspection on subjective visual hierarchy, UX clarity, and layout taste that static/geometric rules cannot judge.
+
 ## 1. Files to Inspect
 
 Read the relevant surface and shared UI files using line-scoped reads or targeted searches:
