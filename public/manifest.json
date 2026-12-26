@@ -1,0 +1,47 @@
+{
+  "manifest_version": 2,
+  "name": "PDD Orders & Parcel Tracker",
+  "version": "1.0.5",
+  "description": "Extract Pinduoduo orders, group consolidated parcels by tracking number, convert CNY prices, and export to CSV.",
+  "icons": {
+    "48": "icons/icon-48.svg",
+    "96": "icons/icon-48.svg"
+  },
+  "permissions": [
+    "storage",
+    "tabs",
+    "activeTab",
+    "https://mobile.yangkeduo.com/*",
+    "https://*.pinduoduo.com/*",
+    "https://translate.googleapis.com/*",
+    "https://cdn.jsdelivr.net/*",
+    "https://open.er-api.com/*",
+    "https://api.frankfurter.dev/*"
+  ],
+  "browser_action": {
+    "default_title": "PDD Orders",
+    "default_popup": "sidebar.html",
+    "default_icon": {
+      "48": "icons/icon-48.svg"
+    }
+  },
+  "background": {
+    "scripts": ["background.js"]
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://mobile.yangkeduo.com/*",
+        "https://*.pinduoduo.com/*"
+      ],
+      "js": ["content-script.js"],
+      "run_at": "document_end"
+    }
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "pdd-orders@local.dev",
+      "strict_min_version": "109.0"
+    }
+  }
+}

@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Build & release artifacts
+dist/
+release/
+*.xpi
+
+# Local saved pages / personal reference snapshots
+reference/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+
+# Editor & OS files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo

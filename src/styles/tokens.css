@@ -1,0 +1,28 @@
+@import "./globals.css";
+
+/* ==========================================================================
+   PDD Firefox Extension — Layout Grid & Data Utilities
+   Built on Untitled UI's vanilla theme.css & globals.css (4px --spacing base)
+   ========================================================================== */
+
+.tabular-data {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 4-column compact grid for Firefox Sidebar (340px-460px) */
+.surface-sidebar-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: calc(var(--spacing) * 2); /* 8px */
+  padding: calc(var(--spacing) * 3); /* 12px */
+}
+
+/* 12-column responsive grid for Full-Tab Orders Dashboard (max 1200px) */
+.surface-dashboard-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: calc(var(--spacing) * 4); /* 16px */
+  max-width: 1200px;
+  margin-inline: auto;
+  padding: calc(var(--spacing) * 6); /* 24px */
+}
