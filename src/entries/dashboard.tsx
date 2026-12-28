@@ -1,23 +1,21 @@
 import * as React from "react";
 import { createRoot } from "react-dom/client";
 import {
-  ActionIcon,
   Badge,
   Box,
   Button,
   Container,
   Divider,
   Group,
-  Loader,
   MantineProvider,
   Tabs,
   Text,
   ThemeIcon,
-  Tooltip,
 } from "@mantine/core";
 import { Notifications, notifications } from "@mantine/notifications";
-import { RefreshCw01, Trash01 } from "@untitledui/icons";
+import { AlertCircle, Check, RefreshCw01 } from "@untitledui/icons";
 import { CurrencySettingsMenu } from "@/components/currency-settings-menu";
+import { IconButton } from "@/components/icon-button";
 import { PriceCompareView } from "@/components/price-compare/price-compare-view";
 import { DashboardView } from "@/components/surfaces/dashboard-view";
 import { LayoutInspector } from "@/components/layout-inspector";
@@ -29,7 +27,83 @@ import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import "@mantine/core/styles.css";
 import "@mantine/notifications/styles.css";
+import "@/styles/motion.css";
 import { mantineTheme } from "@/theme";
+
+function getStatusToastProps(
+  message: string,
+  toastId: string,
+  prefix = ""
+) {
+  const lower = message.toLowerCase();
+  const needsPddTab =
+    lower.includes("no pinduoduo orders tab") ||
+    lower.includes("open your pinduoduo orders page") ||
+    lower.includes("couldn't reach the pdd") ||
+    lower.includes("reload the pdd") ||
+    lower.includes("no pdd tab") ||
+    lower.includes("open mobile.pinduoduo.com");
+  const isError =
+    lower.includes("no orders found") ||
+    lower.includes("could not read") ||
+    lower.includes("no active browser tab") ||
+    lower.includes("failed") ||
+    lower.includes("error");
+  const isInfo =
+    lower.includes("extension required") ||
+    lower.includes("preview mode") ||
+    lower.includes("cancel");
+
+  const color = needsPddTab
+    ? "orange"
+    : isError
+      ? "red"
+      : isInfo
+        ? "gray"
+        : "green";
+  const icon =
+    needsPddTab || isError ? (
+      <AlertCircle size={14} />
+    ) : isInfo ? undefined : (
+      <Check size={14} />
+    );
+  const autoClose = needsPddTab ? 8000 : isError ? 6000 : 4000;
+
+  const textNode = (
+    <Text size="sm" style={{ fontVariantNumeric: "tabular-nums" }}>
+      {prefix && (
+        <Text span fw={600} c="var(--mantine-color-text)">
+          {prefix}
+        </Text>
+      )}
+      {message}
+    </Text>
+  );
+
+  return {
+    color,
+    icon,
+    autoClose,
+    withCloseButton: true,
+    message: needsPddTab ? (
+      <Group justify="space-between" gap="xs" wrap="nowrap">
+        {textNode}
+        <Button
+          size="compact-xs"
+          variant="light"
+          onClick={() => {
+            void openPddOrdersPage();
+            notifications.hide(toastId);
+          }}
+        >
+          Open PDD
+        </Button>
+      </Group>
+    ) : (
+      textNode
+    ),
+  };
+}
 
 function DashboardApp() {
   const [activeTab, setActiveTab] = React.useState<"orders" | "compare">(() => {
@@ -70,51 +144,146 @@ function DashboardApp() {
     clearStoredOrders,
   } = useExtensionOrders();
 
+  const isSyncingTraces = Boolean(traceSyncStatus?.running);
+  const isBusy = isExtracting || isSyncingTraces;
+
+  const cancelTraceSync = React.useCallback(() => {
+    const ext = (
+      globalThis as unknown as {
+        browser?: {
+          runtime?: {
+            sendMessage?: (m: unknown) => Promise<unknown>;
+          };
+        };
+        chrome?: {
+          runtime?: {
+            sendMessage?: (m: unknown) => Promise<unknown>;
+          };
+        };
+      }
+    );
+    void (ext.browser ?? ext.chrome)?.runtime?.sendMessage?.({
+      type: "PDD_CANCEL_TRACE_SYNC",
+    });
+  }, []);
+
   const lastNotifiedRef = React.useRef<string | null>(null);
+  const progressToastActiveRef = React.useRef(false);
+
+  const showOrUpdateProgressToast = React.useCallback(
+    (message: React.ReactNode) => {
+      if (progressToastActiveRef.current) {
+        notifications.update({
+          id: "scan-progress",
+          loading: true,
+          autoClose: false,
+          withCloseButton: false,
+          message,
+        });
+      } else {
+        progressToastActiveRef.current = true;
+        notifications.show({
+          id: "scan-progress",
+          loading: true,
+          autoClose: false,
+          withCloseButton: false,
+          message,
+        });
+      }
+    },
+    []
+  );
+
+  const handleScanOrders = React.useCallback(() => {
+    const hasOrders = orders.length > 0 && !isSampleData;
+    const prefix = hasOrders ? `${orders.length} orders · ` : "";
+    showOrUpdateProgressToast(
+      <Text size="sm" style={{ fontVariantNumeric: "tabular-nums" }}>
+        {hasOrders && (
+          <Text span fw={600} c="var(--mantine-color-text)">
+            {prefix}
+          </Text>
+        )}
+        Scanning orders page…
+      </Text>
+    );
+    void scanOrdersPage(true);
+  }, [orders.length, isSampleData, showOrUpdateProgressToast, scanOrdersPage]);
+
+  React.useEffect(() => {
+    const hasOrders = orders.length > 0 && !isSampleData;
+    const prefix = hasOrders ? `${orders.length} orders · ` : "";
+
+    if (isBusy) {
+      const messageText = isSyncingTraces
+        ? traceSyncStatus?.message ?? "Syncing tracking timelines…"
+        : extractStatus ?? "Scanning orders page…";
+
+      showOrUpdateProgressToast(
+        <Group justify="space-between" gap="sm" wrap="nowrap">
+          <Text size="sm" style={{ fontVariantNumeric: "tabular-nums" }}>
+            {hasOrders && (
+              <Text span fw={600} c="var(--mantine-color-text)">
+                {prefix}
+              </Text>
+            )}
+            {messageText}
+          </Text>
+          {isSyncingTraces && (
+            <Button
+              size="compact-xs"
+              variant="default"
+              onClick={cancelTraceSync}
+            >
+              Cancel
+            </Button>
+          )}
+        </Group>
+      );
+      return;
+    }
+
+    if (progressToastActiveRef.current) {
+      progressToastActiveRef.current = false;
+      const doneMessage =
+        extractStatus ?? traceSyncStatus?.message ?? "Sync complete";
+      lastNotifiedRef.current = doneMessage;
+      notifications.update({
+        id: "scan-progress",
+        loading: false,
+        ...getStatusToastProps(doneMessage, "scan-progress", hasOrders ? prefix : ""),
+      });
+    }
+  }, [
+    isBusy,
+    isSyncingTraces,
+    traceSyncStatus?.message,
+    extractStatus,
+    orders.length,
+    isSampleData,
+    cancelTraceSync,
+    showOrUpdateProgressToast,
+  ]);
+
   React.useEffect(() => {
     if (!extractStatus) {
       lastNotifiedRef.current = null;
       return;
     }
     if (
-      orders.length === 0 ||
-      isSampleData ||
+      isBusy ||
+      progressToastActiveRef.current ||
       extractStatus === lastNotifiedRef.current
     ) {
       return;
     }
     lastNotifiedRef.current = extractStatus;
-    const lower = extractStatus.toLowerCase();
-    const needsPddTab =
-      lower.includes("reload the pdd") ||
-      lower.includes("no pdd tab") ||
-      lower.includes("open mobile.pinduoduo.com");
-
     notifications.show({
       id: "extract-status",
-      message: needsPddTab ? (
-        <Group justify="space-between" gap="xs" wrap="nowrap">
-          <Text size="sm">{extractStatus}</Text>
-          <Button
-            size="compact-xs"
-            variant="light"
-            onClick={() => {
-              void openPddOrdersPage();
-              notifications.hide("extract-status");
-            }}
-          >
-            Open PDD
-          </Button>
-        </Group>
-      ) : (
-        extractStatus
-      ),
-      autoClose: needsPddTab ? 8000 : 4500,
+      ...getStatusToastProps(extractStatus, "extract-status"),
     });
-  }, [extractStatus, orders.length, isSampleData]);
+  }, [extractStatus, isBusy]);
 
-  const isSyncingTraces = Boolean(traceSyncStatus?.running);
-  const isBusy = isExtracting || isSyncingTraces;
   const awaitingTrackingCount = React.useMemo(
     () => orders.filter(isAwaitingTracking).length,
     [orders]
@@ -193,121 +362,60 @@ function DashboardApp() {
             <>
               <Group justify="space-between" gap="sm" wrap="wrap" mb="lg">
                 <Group gap="xs" wrap="wrap" style={{ minWidth: 0 }}>
-                  {isBusy ? (
-                    <>
-                      <Loader size="xs" />
-                      <Text
-                        size="sm"
-                        c="dimmed"
-                        style={{ fontVariantNumeric: "tabular-nums" }}
-                      >
-                        {orders.length > 0 && !isSampleData && (
-                          <Text span fw={600} c="var(--mantine-color-text)">
-                            {orders.length} orders ·{" "}
-                          </Text>
-                        )}
-                        {isSyncingTraces
-                          ? traceSyncStatus?.message ??
-                            "Syncing tracking timelines…"
-                          : extractStatus ?? "Scanning orders page…"}
-                      </Text>
-                    </>
-                  ) : (
-                    <>
-                      <Badge
-                        size="sm"
-                        variant="light"
-                        color={
-                          orders.length === 0 || isSampleData ? "gray" : "green"
-                        }
-                      >
-                        {orders.length === 0
-                          ? "No Data"
-                          : isSampleData
-                            ? "Sample Data"
-                            : "Live Synced"}
-                      </Badge>
-                      <Text
-                        size="sm"
-                        c="dimmed"
-                        style={{ fontVariantNumeric: "tabular-nums" }}
-                      >
-                        {orders.length === 0
-                          ? extractStatus ??
-                            "Open Pinduoduo orders in Firefox and click Scan Orders Page"
-                          : isSampleData
-                            ? "Previewing sample orders"
-                            : traceSyncStatus?.message
-                              ? `${orders.length} orders · ${traceSyncStatus.message}${awaitingSuffix}`
-                              : `${orders.length} orders synced from browser storage${awaitingSuffix}`}
-                      </Text>
-                    </>
-                  )}
+                  <Badge
+                    size="sm"
+                    variant="light"
+                    color={
+                      orders.length === 0 || isSampleData ? "gray" : "green"
+                    }
+                  >
+                    {orders.length === 0
+                      ? "No Data"
+                      : isSampleData
+                        ? "Sample Data"
+                        : "Live Synced"}
+                  </Badge>
+                  <Text
+                    size="sm"
+                    c="dimmed"
+                    style={{ fontVariantNumeric: "tabular-nums" }}
+                  >
+                    {orders.length === 0
+                      ? "Open Pinduoduo orders in Firefox and click Scan Orders Page"
+                      : isSampleData
+                        ? "Previewing sample orders"
+                        : `${orders.length} orders synced from browser storage${awaitingSuffix}`}
+                  </Text>
                 </Group>
 
                 {orders.length > 0 && !isSampleData && (
                   <Group gap="xs" wrap="nowrap">
-                    {isSyncingTraces ? (
-                      <Button
-                        size="sm"
-                        variant="subtle"
-                        color="gray"
-                        onClick={() => {
-                          const ext =
-                            (
-                              globalThis as unknown as {
-                                browser?: {
-                                  runtime?: {
-                                    sendMessage?: (m: unknown) => Promise<unknown>;
-                                  };
-                                };
-                                chrome?: {
-                                  runtime?: {
-                                    sendMessage?: (m: unknown) => Promise<unknown>;
-                                  };
-                                };
-                              }
-                            ).browser ??
-                            (
-                              globalThis as unknown as {
-                                chrome?: {
-                                  runtime?: {
-                                    sendMessage?: (m: unknown) => Promise<unknown>;
-                                  };
-                                };
-                              }
-                            ).chrome;
-                          void ext?.runtime?.sendMessage?.({
-                            type: "PDD_CANCEL_TRACE_SYNC",
-                          });
-                        }}
-                      >
-                        Cancel
-                      </Button>
-                    ) : (
-                      <Button
-                        size="sm"
-                        variant="default"
-                        leftSection={<RefreshCw01 size={16} />}
-                        loading={isExtracting}
-                        onClick={() => void scanOrdersPage(true)}
-                      >
-                        {isExtracting ? "Scanning..." : "Scan Orders"}
-                      </Button>
-                    )}
+                    <Button
+                      size="sm"
+                      variant="default"
+                      disabled={isBusy}
+                      aria-busy={isBusy}
+                      leftSection={
+                        <RefreshCw01
+                          size={16}
+                          className={isBusy ? "pdd-icon-spin" : undefined}
+                        />
+                      }
+                      onClick={handleScanOrders}
+                    >
+                      Scan Orders
+                    </Button>
 
                     <Divider orientation="vertical" />
 
-                    <Tooltip label="Clear saved orders" position="bottom">
-                      <ActionIcon
-                        size="lg"
-                        variant="default"
-                        aria-label="Clear saved orders"
-                        onClick={() => void clearStoredOrders()}
-                      >
-                        <Trash01 size={16} />
-                      </ActionIcon>
-                    </Tooltip>
+                    <IconButton
+                      icon="delete"
+                      label="Clear saved orders"
+                      tooltipPosition="bottom"
+                      size="lg"
+                      variant="default"
+                      onClick={() => void clearStoredOrders()}
+                    />
                   </Group>
                 )}
               </Group>
@@ -324,7 +432,7 @@ function DashboardApp() {
                   isRefreshingRates={isRefreshingRates}
                   rateError={rateError}
                   hideCurrencyMenu
-                  onScanOrders={() => void scanOrdersPage(true)}
+                  onScanOrders={handleScanOrders}
                   onOpenPddOrders={() => void openPddOrdersPage()}
                   isScanning={isBusy}
                   scanStatus={

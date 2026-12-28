@@ -3,7 +3,9 @@ import {
   Badge,
   Box,
   Button,
+  Chip,
   Collapse,
+  Divider,
   Group,
   Menu,
   Paper,
@@ -70,12 +72,7 @@ import {
 
 type ViewMode = "grouped" | "flat";
 
-type StatusFilter =
-  | "all"
-  | "consolidated"
-  | "in_destination"
-  | "in_origin"
-  | PddOrderStatus;
+type FacetFilter = "in_destination" | "in_origin" | "consolidated";
 
 type GroupSort =
   | "default"
@@ -85,16 +82,28 @@ type GroupSort =
   | "amount_desc"
   | "status";
 
-const STATUS_SELECT_DATA: { value: StatusFilter; label: string }[] = [
-  { value: "all", label: "All Parcels" },
-  { value: "in_destination", label: "Destination Country" },
-  { value: "in_origin", label: "Origin Country" },
-  { value: "consolidated", label: "Consolidated (2+)" },
-  { value: "shipped", label: "Shipped" },
-  { value: "to_ship", label: "To Ship" },
-  { value: "delivered", label: "Delivered" },
-  { value: "refund", label: "Cancelled" },
+const STATUS_FILTER_OPTIONS: {
+  value: PddOrderStatus;
+  label: string;
+  color: string;
+}[] = [
+  { value: "to_ship", label: "To Ship", color: "yellow" },
+  { value: "shipped", label: "Shipped", color: "blue" },
+  { value: "delivered", label: "Delivered", color: "green" },
+  { value: "refund", label: "Cancelled", color: "red" },
 ];
+
+const FACET_FILTER_OPTIONS: {
+  value: FacetFilter;
+  label: string;
+  color: string;
+}[] = [
+  { value: "in_destination", label: "Destination", color: "blue" },
+  { value: "in_origin", label: "Origin", color: "gray" },
+  { value: "consolidated", label: "Consolidated", color: "grape" },
+];
+
+const ACTIVE_EXCLUDED_STATUSES: PddOrderStatus[] = ["delivered", "refund"];
 
 const GROUP_SORT_DATA: { value: GroupSort; label: string }[] = [
   { value: "default", label: "Consolidated first" },
@@ -218,7 +227,12 @@ export function DashboardView({
 }: DashboardViewProps) {
   const [query, setQuery] = React.useState("");
   const [viewMode, setViewMode] = React.useState<ViewMode>("grouped");
-  const [statusFilter, setStatusFilter] = React.useState<StatusFilter>("all");
+  const [hiddenStatuses, setHiddenStatuses] = React.useState<
+    Set<PddOrderStatus>
+  >(() => new Set());
+  const [activeFacets, setActiveFacets] = React.useState<Set<FacetFilter>>(
+    () => new Set()
+  );
   const [groupSort, setGroupSort] = React.useState<GroupSort>("tracking_desc");
   const [sortDescriptor, setSortDescriptor] = React.useState<
     DataTableSortDescriptor | undefined
@@ -256,9 +270,17 @@ export function DashboardView({
     [allGroups]
   );
 
-  const filteredOrders = React.useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return orders.filter((order) => {
+  const orderMetaBySn = React.useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        effectiveStatus: PddOrderStatus;
+        isConsolidated: boolean;
+        inDestination: boolean;
+        inOrigin: boolean;
+      }
+    >();
+    for (const order of orders) {
       const activeTracking =
         order.tracking?.trackingNumber?.trim() || order.trackingNumber.trim();
       const groupKey =
@@ -269,19 +291,95 @@ export function DashboardView({
       const isDelivered =
         order.statusKey === "delivered" ||
         isDeliveredByTraces(snapshot?.traces);
+      const effectiveStatus: PddOrderStatus = isDelivered
+        ? "delivered"
+        : order.statusKey;
+      map.set(order.orderSn, {
+        effectiveStatus,
+        isConsolidated: consolidatedTrackingKeys.has(groupKey),
+        inDestination: isInDestinationCountry(snapshot?.traces),
+        inOrigin: isInOriginCountry(snapshot?.traces),
+      });
+    }
+    return map;
+  }, [orders, consolidatedTrackingKeys, trackingSnapshotByGroup]);
 
-      if (statusFilter === "consolidated") {
-        if (!consolidatedTrackingKeys.has(groupKey)) return false;
-      } else if (statusFilter === "in_destination") {
-        if (!isInDestinationCountry(snapshot?.traces)) return false;
-      } else if (statusFilter === "in_origin") {
-        if (!isInOriginCountry(snapshot?.traces)) return false;
-      } else if (statusFilter === "delivered") {
-        if (!isDelivered) return false;
-      } else if (statusFilter === "shipped") {
-        if (order.statusKey !== "shipped" || isDelivered) return false;
-      } else if (statusFilter !== "all" && order.statusKey !== statusFilter) {
-        return false;
+  const filterCounts = React.useMemo(() => {
+    const status: Record<PddOrderStatus, number> = {
+      to_ship: 0,
+      shipped: 0,
+      delivered: 0,
+      refund: 0,
+    };
+    const facets: Record<FacetFilter, number> = {
+      in_destination: 0,
+      in_origin: 0,
+      consolidated: 0,
+    };
+    for (const meta of orderMetaBySn.values()) {
+      status[meta.effectiveStatus] += 1;
+      if (meta.inDestination) facets.in_destination += 1;
+      if (meta.inOrigin) facets.in_origin += 1;
+      if (meta.isConsolidated) facets.consolidated += 1;
+    }
+    return {
+      status,
+      facets,
+      activeCount: status.to_ship + status.shipped,
+    };
+  }, [orderMetaBySn]);
+
+  const isAllVisible = hiddenStatuses.size === 0 && activeFacets.size === 0;
+  const isActiveOnly =
+    hiddenStatuses.size === ACTIVE_EXCLUDED_STATUSES.length &&
+    ACTIVE_EXCLUDED_STATUSES.every((s) => hiddenStatuses.has(s)) &&
+    activeFacets.size === 0;
+  const isToShipOnly =
+    hiddenStatuses.size === 3 &&
+    !hiddenStatuses.has("to_ship") &&
+    activeFacets.size === 0;
+  const hasAnyFilter = !isAllVisible || query.trim().length > 0;
+
+  const toggleStatusVisibility = (status: PddOrderStatus) => {
+    setHiddenStatuses((prev) => {
+      const next = new Set(prev);
+      if (next.has(status)) next.delete(status);
+      else next.add(status);
+      return next;
+    });
+  };
+
+  const toggleFacet = (facet: FacetFilter) => {
+    setActiveFacets((prev) => {
+      const next = new Set(prev);
+      if (next.has(facet)) next.delete(facet);
+      else next.add(facet);
+      return next;
+    });
+  };
+
+  const resetAllFilters = () => {
+    setQuery("");
+    setHiddenStatuses(new Set());
+    setActiveFacets(new Set());
+  };
+
+  const filteredOrders = React.useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const wantsDest = activeFacets.has("in_destination");
+    const wantsOrigin = activeFacets.has("in_origin");
+    const wantsConsolidated = activeFacets.has("consolidated");
+
+    return orders.filter((order) => {
+      const meta = orderMetaBySn.get(order.orderSn);
+      if (meta) {
+        if (hiddenStatuses.has(meta.effectiveStatus)) return false;
+        if (wantsConsolidated && !meta.isConsolidated) return false;
+        if (wantsDest || wantsOrigin) {
+          const matchesLoc =
+            (wantsDest && meta.inDestination) || (wantsOrigin && meta.inOrigin);
+          if (!matchesLoc) return false;
+        }
       }
 
       if (!q) return true;
@@ -297,7 +395,7 @@ export function DashboardView({
         goodsText.includes(q)
       );
     });
-  }, [orders, query, statusFilter, consolidatedTrackingKeys, trackingSnapshotByGroup]);
+  }, [orders, query, hiddenStatuses, activeFacets, orderMetaBySn]);
 
   const filteredGroups = React.useMemo(
     () => groupOrdersByTracking(filteredOrders),
@@ -570,11 +668,14 @@ export function DashboardView({
         <Paper withBorder radius="md" style={{ overflow: "hidden" }}>
           <SimpleGrid cols={{ base: 2, sm: 4 }} spacing={0}>
             <UnstyledButton
-              onClick={() => setStatusFilter("all")}
+              onClick={() => {
+                setHiddenStatuses(new Set());
+                setActiveFacets(new Set());
+              }}
               px="md"
               py="sm"
               bg={
-                statusFilter === "all"
+                isAllVisible
                   ? "var(--mantine-color-default-hover)"
                   : undefined
               }
@@ -592,15 +693,11 @@ export function DashboardView({
             </UnstyledButton>
 
             <UnstyledButton
-              onClick={() =>
-                setStatusFilter((prev) =>
-                  prev === "consolidated" ? "all" : "consolidated"
-                )
-              }
+              onClick={() => toggleFacet("consolidated")}
               px="md"
               py="sm"
               bg={
-                statusFilter === "consolidated"
+                activeFacets.has("consolidated")
                   ? "var(--mantine-color-grape-light)"
                   : undefined
               }
@@ -622,15 +719,18 @@ export function DashboardView({
             </UnstyledButton>
 
             <UnstyledButton
-              onClick={() =>
-                setStatusFilter((prev) =>
-                  prev === "to_ship" ? "all" : "to_ship"
-                )
-              }
+              onClick={() => {
+                setActiveFacets(new Set());
+                setHiddenStatuses(
+                  isToShipOnly
+                    ? new Set()
+                    : new Set(["shipped", "delivered", "refund"])
+                );
+              }}
               px="md"
               py="sm"
               bg={
-                statusFilter === "to_ship"
+                isToShipOnly
                   ? "var(--mantine-color-yellow-light)"
                   : undefined
               }
@@ -689,11 +789,17 @@ export function DashboardView({
               <Group gap="xs" mt="xs">
                 {onScanOrders && (
                   <Button
-                    leftSection={<RefreshCw01 size={16} />}
-                    loading={isScanning}
+                    disabled={isScanning}
+                    aria-busy={isScanning}
+                    leftSection={
+                      <RefreshCw01
+                        size={16}
+                        className={isScanning ? "pdd-icon-spin" : undefined}
+                      />
+                    }
                     onClick={onScanOrders}
                   >
-                    {isScanning ? "Scanning..." : "Scan Orders Page"}
+                    Scan Orders Page
                   </Button>
                 )}
                 {onOpenPddOrders && (
@@ -716,8 +822,8 @@ export function DashboardView({
         ) : (
           <>
             {/* Search, Filter & View Toolbar */}
-            <Paper withBorder radius="md" p="sm">
-              <Group justify="space-between" gap="sm" wrap="wrap">
+            <Paper withBorder radius="md" style={{ overflow: "hidden" }}>
+              <Group justify="space-between" gap="sm" wrap="wrap" p="sm">
                 <Group gap="xs" style={{ flex: 1, minWidth: 240 }} wrap="wrap">
                   <TextInput
                     size="sm"
@@ -726,17 +832,6 @@ export function DashboardView({
                     onChange={(e) => setQuery(e.currentTarget.value)}
                     placeholder="Search item, store, tracking #, or order ID..."
                     style={{ flex: 1, minWidth: 200 }}
-                  />
-                  <Select
-                    size="sm"
-                    w={180}
-                    aria-label="Filter order status"
-                    value={statusFilter}
-                    onChange={(val) => {
-                      if (val) setStatusFilter(val as StatusFilter);
-                    }}
-                    data={STATUS_SELECT_DATA}
-                    allowDeselect={false}
                   />
                   {viewMode === "grouped" && (
                     <Select
@@ -780,6 +875,147 @@ export function DashboardView({
                   ]}
                 />
               </Group>
+
+              {/* Row 2: Multi-select Status & Facet Filter Chips */}
+              <Group
+                justify="space-between"
+                gap="xs"
+                wrap="wrap"
+                px="sm"
+                py="xs"
+                bg="var(--mantine-color-default-hover)"
+                style={{
+                  borderTop: "1px solid var(--mantine-color-default-border)",
+                }}
+              >
+                <Group gap={6} wrap="wrap" align="center">
+                  <Chip
+                    size="xs"
+                    variant="light"
+                    color="gray"
+                    checked={isAllVisible}
+                    onChange={() => {
+                      setHiddenStatuses(new Set());
+                      setActiveFacets(new Set());
+                    }}
+                  >
+                    <Group gap={4} wrap="nowrap">
+                      <span>All</span>
+                      <Text
+                        span
+                        size="xs"
+                        inherit
+                        style={{
+                          fontVariantNumeric: "tabular-nums",
+                          opacity: 0.8,
+                        }}
+                      >
+                        {orders.length}
+                      </Text>
+                    </Group>
+                  </Chip>
+                  <Chip
+                    size="xs"
+                    variant="light"
+                    color="blue"
+                    checked={isActiveOnly}
+                    onChange={() => {
+                      setActiveFacets(new Set());
+                      setHiddenStatuses(new Set(ACTIVE_EXCLUDED_STATUSES));
+                    }}
+                  >
+                    <Group gap={4} wrap="nowrap">
+                      <span>Active only</span>
+                      <Text
+                        span
+                        size="xs"
+                        inherit
+                        style={{
+                          fontVariantNumeric: "tabular-nums",
+                          opacity: 0.8,
+                        }}
+                      >
+                        {filterCounts.activeCount}
+                      </Text>
+                    </Group>
+                  </Chip>
+
+                  <Divider orientation="vertical" h={18} my="auto" mx={4} />
+
+                  {STATUS_FILTER_OPTIONS.map((opt) => {
+                    const isHidden = hiddenStatuses.has(opt.value);
+                    const count = filterCounts.status[opt.value];
+                    return (
+                      <Chip
+                        key={opt.value}
+                        size="xs"
+                        variant="light"
+                        color={opt.color}
+                        checked={!isHidden}
+                        onChange={() => toggleStatusVisibility(opt.value)}
+                      >
+                        <Group gap={4} wrap="nowrap">
+                          <span>{opt.label}</span>
+                          <Text
+                            span
+                            size="xs"
+                            inherit
+                            style={{
+                              fontVariantNumeric: "tabular-nums",
+                              opacity: 0.8,
+                            }}
+                          >
+                            {count}
+                          </Text>
+                        </Group>
+                      </Chip>
+                    );
+                  })}
+
+                  <Divider orientation="vertical" h={18} my="auto" mx={4} />
+
+                  {FACET_FILTER_OPTIONS.map((opt) => {
+                    const isSelected = activeFacets.has(opt.value);
+                    const count = filterCounts.facets[opt.value];
+                    return (
+                      <Chip
+                        key={opt.value}
+                        size="xs"
+                        variant="light"
+                        color={opt.color}
+                        checked={isSelected}
+                        onChange={() => toggleFacet(opt.value)}
+                      >
+                        <Group gap={4} wrap="nowrap">
+                          <span>{opt.label}</span>
+                          <Text
+                            span
+                            size="xs"
+                            inherit
+                            style={{
+                              fontVariantNumeric: "tabular-nums",
+                              opacity: 0.8,
+                            }}
+                          >
+                            {count}
+                          </Text>
+                        </Group>
+                      </Chip>
+                    );
+                  })}
+                </Group>
+
+                {hasAnyFilter && (
+                  <Button
+                    size="compact-xs"
+                    variant="subtle"
+                    color="gray"
+                    onClick={resetAllFilters}
+                  >
+                    Reset
+                  </Button>
+                )}
+              </Group>
             </Paper>
 
             {/* Main Data Region */}
@@ -791,17 +1027,14 @@ export function DashboardView({
                   </ThemeIcon>
                   <Title order={4}>No matching orders found</Title>
                   <Text size="sm" c="dimmed" ta="center" maw={420}>
-                    Clear your search query or switch back to All Parcels to
-                    view all captured orders.
+                    Clear your search query or toggle a status filter back on to
+                    view captured orders.
                   </Text>
                   <Button
                     mt="xs"
                     size="sm"
                     variant="default"
-                    onClick={() => {
-                      setQuery("");
-                      setStatusFilter("all");
-                    }}
+                    onClick={resetAllFilters}
                   >
                     Reset Filters
                   </Button>

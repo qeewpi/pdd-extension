@@ -17,6 +17,15 @@ const RAW_CONTROLS = new Set(["button", "input", "select", "textarea"]);
 const RAW_HEADINGS = new Set(["h1", "h2", "h3", "h4", "h5", "h6"]);
 const ALLOWED_FONT_SIZES_PX = new Set([10, 11, 12, 14, 16, 18, 20, 24, 30, 36]);
 const ICON_BUTTON_COMPONENTS = new Set(["ActionIcon", "CloseButton"]);
+const INTERACTIVE_TITLE_BANNED = new Set([
+  "ActionIcon",
+  "CloseButton",
+  "IconButton",
+  "Button",
+  "button",
+  "Anchor",
+  "a",
+]);
 
 const COLOR_PROP_NAMES = new Set([
   "c",
@@ -439,14 +448,15 @@ export const uiHarmonyPlugin = {
     },
 
     /**
-     * 5. Require accessible name (aria-label / aria-labelledby / title) on icon-only ActionIcon / CloseButton.
+     * 5. Require accessible name (aria-label / aria-labelledby) on icon-only buttons.
+     *    Never accept native HTML `title` as an accessible name.
      */
     "icon-button-accessible-name": {
       meta: {
         type: "problem",
         docs: {
           description:
-            "Icon-only interactive controls (ActionIcon, CloseButton) must provide an accessible name via aria-label, aria-labelledby, or title.",
+            "Icon-only interactive controls must provide an accessible name via aria-label or aria-labelledby (never native title).",
         },
         schema: [],
       },
@@ -455,12 +465,218 @@ export const uiHarmonyPlugin = {
           JSXOpeningElement(node) {
             const name = getJsxName(node.name);
             if (!name || !ICON_BUTTON_COMPONENTS.has(name)) return;
-            if (
-              !hasAttribute(node, ["aria-label", "aria-labelledby", "title"])
-            ) {
+            if (!hasAttribute(node, ["aria-label", "aria-labelledby"])) {
               context.report({
                 node,
-                message: `<${name}> must specify aria-label, aria-labelledby, or title for keyboard and screen-reader accessibility.`,
+                message: `<${name}> must specify aria-label or aria-labelledby (never rely on native title) for keyboard, screen-reader, and voice-control accessibility.`,
+              });
+            }
+          },
+        };
+      },
+    },
+
+    /**
+     * 5b. Require <IconButton> primitive instead of raw <ActionIcon>.
+     */
+    "use-icon-button-primitive": {
+      meta: {
+        type: "problem",
+        docs: {
+          description:
+            "Use the shared <IconButton> primitive instead of raw <ActionIcon> so label/aria-label/tooltip parity, allowlist rules, and WCAG 1.4.13 tooltips are enforced.",
+        },
+        schema: [],
+      },
+      create(context) {
+        const filename = context.filename ?? context.getFilename?.() ?? "";
+        if (filename.replace(/\\/g, "/").endsWith("src/components/icon-button.tsx")) {
+          return {};
+        }
+        return {
+          JSXOpeningElement(node) {
+            const name = getJsxName(node.name);
+            if (name === "ActionIcon") {
+              context.report({
+                node,
+                message:
+                  "Use <IconButton> from @/components/icon-button instead of raw <ActionIcon> so aria-label, tooltip text, icon allowlist, and WCAG 1.4.13 focus/Escape behavior are guaranteed.",
+              });
+            }
+          },
+        };
+      },
+    },
+
+    /**
+     * 5c. Ban native HTML `title` attributes on buttons and links.
+     */
+    "no-native-title-on-interactive": {
+      meta: {
+        type: "problem",
+        docs: {
+          description:
+            "Do not use native HTML `title` attributes on buttons or links; use visible labels or <IconButton label=...>/accessible <Tooltip>.",
+        },
+        schema: [],
+      },
+      create(context) {
+        return {
+          JSXOpeningElement(node) {
+            const name = getJsxName(node.name);
+            if (!name || !INTERACTIVE_TITLE_BANNED.has(name)) return;
+            if (hasAttribute(node, ["title"])) {
+              context.report({
+                node,
+                message: `Avoid native \`title\` attribute on <${name}> — use a visible label or <IconButton label="..." /> / accessible <Tooltip> instead.`,
+              });
+            }
+          },
+        };
+      },
+    },
+
+    /**
+     * 5d. Ensure <Tooltip label> matches wrapped child aria-label verbatim,
+     *     and prevent explicit hover-only / non-interactive overrides.
+     */
+    "tooltip-a11y-parity": {
+      meta: {
+        type: "problem",
+        docs: {
+          description:
+            "Ensure <Tooltip> supports WCAG 2.2 SC 1.4.13 (focus + hover, interactive) and matches child aria-label verbatim when both are static strings.",
+        },
+        schema: [],
+      },
+      create(context) {
+        return {
+          JSXElement(node) {
+            const opening = node.openingElement;
+            if (getJsxName(opening.name) !== "Tooltip") return;
+
+            // Reject explicit focus: false or interactive={false}
+            const eventsAttr = opening.attributes.find(
+              (a) =>
+                a.type === "JSXAttribute" &&
+                a.name.type === "JSXIdentifier" &&
+                a.name.name === "events"
+            );
+            if (
+              eventsAttr?.value?.type === "JSXExpressionContainer" &&
+              eventsAttr.value.expression.type === "ObjectExpression"
+            ) {
+              const focusProp = eventsAttr.value.expression.properties.find(
+                (p) =>
+                  p.type === "Property" &&
+                  p.key.type === "Identifier" &&
+                  p.key.name === "focus"
+              );
+              if (
+                focusProp &&
+                focusProp.value.type === "Literal" &&
+                focusProp.value.value === false
+              ) {
+                context.report({
+                  node: focusProp,
+                  message:
+                    "<Tooltip> must trigger on focus as well as hover (WCAG 2.2 SC 1.4.13). Remove `focus: false`.",
+                });
+              }
+            }
+
+            const interactiveAttr = opening.attributes.find(
+              (a) =>
+                a.type === "JSXAttribute" &&
+                a.name.type === "JSXIdentifier" &&
+                a.name.name === "interactive"
+            );
+            if (
+              interactiveAttr?.value?.type === "JSXExpressionContainer" &&
+              interactiveAttr.value.expression.type === "Literal" &&
+              interactiveAttr.value.expression.value === false
+            ) {
+              context.report({
+                node: interactiveAttr,
+                message:
+                  "<Tooltip> must remain hoverable (WCAG 2.2 SC 1.4.13). Remove `interactive={false}`.",
+              });
+            }
+
+            // Verify verbatim label parity with child aria-label when both are static strings
+            const labelAttr = opening.attributes.find(
+              (a) =>
+                a.type === "JSXAttribute" &&
+                a.name.type === "JSXIdentifier" &&
+                a.name.name === "label"
+            );
+            const tooltipLabel = getStringValue(labelAttr?.value);
+            if (!tooltipLabel) return;
+
+            const childElement = node.children.find(
+              (c) => c.type === "JSXElement"
+            );
+            if (!childElement) return;
+            const ariaAttr = childElement.openingElement.attributes.find(
+              (a) =>
+                a.type === "JSXAttribute" &&
+                a.name.type === "JSXIdentifier" &&
+                a.name.name === "aria-label"
+            );
+            const ariaLabel = getStringValue(ariaAttr?.value);
+            if (ariaLabel !== null && ariaLabel !== tooltipLabel) {
+              context.report({
+                node: opening,
+                message: `<Tooltip label="${tooltipLabel}"> must match child aria-label="${ariaLabel}" verbatim for voice-control parity.`,
+              });
+            }
+          },
+        };
+      },
+    },
+
+    /**
+     * 5e. Ban single-item <Menu.Dropdown> — use a direct 1-click button instead.
+     */
+    "no-single-item-menu": {
+      meta: {
+        type: "suggestion",
+        docs: {
+          description:
+            "Avoid putting a single static Menu.Item inside Menu.Dropdown; menus require 2+ actions.",
+        },
+        schema: [],
+      },
+      create(context) {
+        return {
+          JSXElement(node) {
+            if (getJsxName(node.openingElement.name) !== "Menu.Dropdown") return;
+
+            let staticItemCount = 0;
+            let hasDynamicChildren = false;
+
+            for (const child of node.children) {
+              if (child.type === "JSXElement") {
+                const name = getJsxName(child.openingElement.name);
+                if (name === "Menu.Item") {
+                  staticItemCount += 1;
+                } else if (name === "Menu.Label" || name === "Menu.Divider") {
+                  // Decorative / grouping elements don't count as actions
+                } else {
+                  hasDynamicChildren = true;
+                }
+              } else if (child.type === "JSXExpressionContainer") {
+                if (child.expression.type !== "JSXEmptyExpression") {
+                  hasDynamicChildren = true;
+                }
+              }
+            }
+
+            if (!hasDynamicChildren && staticItemCount === 1) {
+              context.report({
+                node: node.openingElement,
+                message:
+                  "Avoid a single-item <Menu.Dropdown> — menus require 2+ actions. Use a direct 1-click button instead.",
               });
             }
           },
@@ -529,6 +745,82 @@ export const uiHarmonyPlugin = {
                   });
                 }
               }
+            }
+          },
+        };
+      },
+    },
+    /**
+     * 7. Preserve labeled button identity during async states; avoid loading overlays
+     *    that obscure labels and icons.
+     */
+    "no-loading-spinner-button": {
+      meta: {
+        type: "problem",
+        docs: {
+          description:
+            "Preserve labeled button identity during async states; avoid loading overlays that hide the label and icon.",
+        },
+        schema: [],
+      },
+      create(context) {
+        return {
+          JSXOpeningElement(node) {
+            if (getJsxName(node.name) !== "Button") return;
+            if (hasAttribute(node, ["loading"])) {
+              context.report({
+                node,
+                message:
+                  "Preserve button identity during async states — avoid `loading` overlays that hide the label/icon. Use `disabled` + `aria-busy` with a stable label, animate only an existing icon in place when semantically appropriate (e.g. refresh/sync), and surface multi-step progress or cancel actions in a live status/toast notification.",
+              });
+            }
+          },
+        };
+      },
+    },
+    /**
+     * 8. Prefer native Mantine <Chip> instead of <Button> styled as a toggle pill.
+     */
+    "prefer-chip-for-toggle-pills": {
+      meta: {
+        type: "problem",
+        docs: {
+          description:
+            "Use the native <Chip> primitive for toggleable filter pills instead of styling <Button> with aria-pressed and pill sizing/radius.",
+        },
+        schema: [],
+      },
+      create(context) {
+        return {
+          JSXOpeningElement(node) {
+            if (getJsxName(node.name) !== "Button") return;
+            if (!hasAttribute(node, ["aria-pressed"])) return;
+
+            const radiusAttr = node.attributes.find(
+              (a) =>
+                a.type === "JSXAttribute" &&
+                a.name.type === "JSXIdentifier" &&
+                a.name.name === "radius"
+            );
+            const sizeAttr = node.attributes.find(
+              (a) =>
+                a.type === "JSXAttribute" &&
+                a.name.type === "JSXIdentifier" &&
+                a.name.name === "size"
+            );
+
+            const radiusVal = getStringValue(radiusAttr?.value);
+            const sizeVal = getStringValue(sizeAttr?.value);
+            const isPillRadius = radiusVal === "xl" || radiusVal === "full";
+            const isCompact =
+              typeof sizeVal === "string" && sizeVal.startsWith("compact-");
+
+            if (isPillRadius || isCompact) {
+              context.report({
+                node,
+                message:
+                  "Use native Mantine <Chip> for toggleable filter pills instead of <Button> with `aria-pressed` and pill sizing/radius. Default to the matching library primitive (or inform the user before diverging).",
+              });
             }
           },
         };

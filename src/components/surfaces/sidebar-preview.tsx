@@ -234,11 +234,17 @@ export function SidebarPreview({
                   <Button
                     size="sm"
                     fullWidth
-                    leftSection={<RefreshCw01 size={16} />}
-                    loading={isBusy}
+                    disabled={isBusy}
+                    aria-busy={isBusy}
+                    leftSection={
+                      <RefreshCw01
+                        size={16}
+                        className={isBusy ? "pdd-icon-spin" : undefined}
+                      />
+                    }
                     onClick={handleExtract}
                   >
-                    {isBusy ? "Scanning..." : "Extract Page"}
+                    Extract Page
                   </Button>
                   <Button
                     size="sm"

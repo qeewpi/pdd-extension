@@ -6,7 +6,7 @@
 
 ## 1. Active Stack & Surfaces
 - **UI Library:** Native **Mantine v9** (`@mantine/core`, `@mantine/hooks`, `@mantine/notifications`), `@untitledui/icons`, and **Geist Variable / Geist Mono Variable** configured in [src/theme.ts](../src/theme.ts) (High-Contrast Monochrome Red, `primaryShade: 8`, `defaultRadius: "md"`).
-- **Default to vanilla Mantine:** Prefer Mantine's default layout, alignment, spacing, and component behavior unless there is a specific requirement. If you need to diverge from a native Mantine primitive or add a theme override, **inform the user first** so they can weigh the trade-offs.
+- **Primitive-first (Best-Fit Mantine Component):** For every new feature or UI control, always start with the most conventional, semantically appropriate vanilla Mantine primitive for that context (e.g., `<Chip>` for toggleable filter pills, `<SegmentedControl>` for mutually exclusive mode switches, `<Tabs>` for view sections, `<Badge>` for non-interactive status labels, `<Select>` for larger option sets). **Extend or compose** that primitive only when the feature has a specific requirement the vanilla component does not cover — never repurpose a different primitive to mimic it (e.g., styling `<Button>` as a toggle pill). If you need to diverge from a native Mantine primitive or add a theme override, **inform the user first** so they can weigh the trade-offs.
 - **Tabular Numerals:** Use `fontVariantNumeric: "tabular-nums"` (or `.tabular-data`) on order IDs, tracking numbers, counts, dates, unit prices, and totals.
 
 | Surface | Width Target | Notes |
@@ -21,13 +21,15 @@
      - Expanded: title with count, icon-only **Collapse** button, live search input, and category sections separated by subtle dividers with uniform top padding on every section header (including the first).
      - Collapsed (slim rail): **never hide/erase the sidebar completely** (avoids layout jump). Keep an icon-only **Expand** button pinned at the top with icon/monogram buttons and tooltips.
 2. **Conventional Actions & Copy:**
-   - **Never put a single item inside a `⋮` dropdown menu.** Menus require 2+ actions. For a single action like **Edit**, use a direct 1-click button (e.g., hover pencil button opening a clean modal).
+   - Single-item `<Menu.Dropdown>` menus are banned by `npm run lint` (`ui-harmony/no-single-item-menu`) — use a direct 1-click button for a single action.
    - Keep button labels concise (e.g., **`Search Ctrl+K`** and **`Scrape`** rather than wordy phrases like `Quick Jump` or `Scrape Active Tab`).
    - Use clear user-facing terminology (**`Products`** instead of technical terms like `Groups`).
+   - **Async Button & Toast Progress:** Never replace a labeled `<Button>`'s label/icon with Mantine's centered `loading` spinner, change its label text (`"Scan Orders"` → `"Scanning..."`), or swap it out for a different button (`Cancel`). Keep the button `disabled` + `aria-busy="true"` at the same width, spin only refresh/sync icons in place (`.pdd-icon-spin`, respects `prefers-reduced-motion`), and route multi-step progress plus `Cancel` into a single live-updating toast notification (`notifications.show` / `notifications.update`).
+   - **Toggleable Filter Pills:** Use native Mantine **`<Chip>`** (not `<Button>` with `aria-pressed` + `radius="xl"` / `compact-*`) for selectable/toggleable status and facet filter pills (enforced by `ui-harmony/prefer-chip-for-toggle-pills`).
 3. **Data Tables:**
    - Use native column header sorting rather than duplicating separate sort buttons in the toolbar.
-   - Left-align all data column headers and cells (text, tabular currency/numbers, and status badges) so headers and rows sit flush on the same left edge; right-align trailing **Actions** columns with matching header/cell width and padding.
-   - Support resizable columns with explicit `defaultWidth` and `minWidth`, hover tooltips on truncated headers, and subtle horizontal overflow edge fades when columns extend off-screen.
+   - Left-align data column headers/cells and right-align trailing **Actions** columns (checked by `npm run check:ui`).
+   - Support resizable, responsive columns (`useResizableColumns` + `<colgroup>`, `tableLayout: "fixed"`, persisted pixel widths in `localStorage`) that fill 100% of available container width while retaining fixed column widths.
 4. **Empty States:**
    - Start unscraped features empty (with an optional **`Load Sample Data`** action) rather than auto-loading fake data.
    - Keep decorative background patterns contained (`overflow: hidden`) so they never bleed behind headers or tab bars.
@@ -45,17 +47,28 @@ Mechanical UI/UX hygiene, symmetry, alignment, and WCAG AA contrast are enforced
     - `ui-harmony/no-hardcoded-colors` — enforce semantic tokens / CSS variables for Light & Dark symmetry.
     - `ui-harmony/no-arbitrary-scale-values` — enforce `4px` spatial rhythm and type/radius scale discipline.
     - `ui-harmony/no-undefined-css-tokens` — validate `utility-*` classes and `var(--*)` CSS custom properties against `src/styles/*.css` and `--mantine-*`.
-    - `ui-harmony/icon-button-accessible-name` — require `aria-label`, `aria-labelledby`, or `title` on icon-only buttons.
+    - `ui-harmony/icon-button-accessible-name` — require `aria-label` or `aria-labelledby` (never native `title`) on icon-only buttons.
+    - `ui-harmony/use-icon-button-primitive` — require `<IconButton>` ([src/components/icon-button.tsx](../src/components/icon-button.tsx)) instead of raw `<ActionIcon>` so `label` ↔ `aria-label` ↔ `<Tooltip label>` parity, the icon allowlist (with explicit `customIcon` + `iconExceptionReason` escape hatch), and WCAG 2.2 SC 1.4.13 tooltips are enforced at compile time.
+    - `ui-harmony/no-native-title-on-interactive` — ban native HTML `title` attributes on buttons and links.
+    - `ui-harmony/tooltip-a11y-parity` — reject `focus: false` / `interactive={false}` overrides on `<Tooltip>` and enforce verbatim `label` ↔ child `aria-label` parity.
+    - `ui-harmony/no-single-item-menu` — reject `<Menu.Dropdown>` containing only one static `<Menu.Item>`.
     - `ui-harmony/typography-hierarchy` — use `<Title order={1..6}>` instead of raw `<h1>`–`<h6>` and keep inline `fontSize` on the type ramp.
+    - `ui-harmony/prefer-chip-for-toggle-pills` — use native Mantine `<Chip>` instead of styling `<Button>` with `aria-pressed` and pill sizing/radius.
   - Plus `eslint-plugin-react-hooks` (prevents hook-order `#310`) and `eslint-plugin-jsx-a11y`.
-- **Layer 2 — Rendered Geometry & Contrast (`npm run check:ui`):**
+- **Layer 2 — Rendered Geometry, Contrast & Tooltip Behavior (`npm run check:ui`):**
   - Playwright + `axe-core` suite in [scripts/check-ui-harmony.mjs](../scripts/check-ui-harmony.mjs) sweeps Dashboard (`1280×900`) and Sidebar (`400×800`) in both Light & Dark modes:
+    - Static CSS check rejecting tooltip rules triggered solely by `:hover` without `:focus` / `:focus-visible`
     - Zero horizontal viewport overflow
     - Same-row interactive control height symmetry (`<= 2px`)
     - Table `<th>`-to-`<td>` vertical column edge alignment (`<= 2px`)
     - Zero unintended interactive element overlap
     - Hit-target (`>= 20px`) & icon proportion sanity
-    - WCAG 2.1 A/AA accessibility and color contrast (`axe-core`)
+    - Icon-only button accessible-name, no-native-`title`, and `<IconButton>` verbatim tooltip parity
+    - Live WCAG 2.2 SC 1.4.13 tooltip behavior checks (opens on keyboard focus, dismisses via `Escape` keeping focus, opens on hover and stays open when hovered)
+    - Responsive & resizable table invariants (`table-layout: fixed`, `<colgroup>` parity, fills container width, labeled `[role="separator"]` resize handles, live keyboard resize + `localStorage` persistence + `Enter` reset)
+    - Table header-to-cell `text-align` parity, right-aligned trailing `Actions` column, and `tabular-nums` on currency/percentage cells
+    - WCAG 2.1 A/AA accessibility and color contrast (`axe-core`, including `button-name` enforced as an error)
+  - Automated CI workflow in [.github/workflows/ci.yml](../.github/workflows/ci.yml) runs `npm run check` on every push to `main` and pull request.
 - **Adding New Rules (Rule of Thumb):**
   1. Static code/token/prop/a11y rule → add to [eslint-rules/ui-harmony.mjs](../eslint-rules/ui-harmony.mjs) & enable in [eslint.config.mjs](../eslint.config.mjs).
   2. Rendered layout/symmetry/contrast/surface rule → add to [scripts/check-ui-harmony.mjs](../scripts/check-ui-harmony.mjs).

@@ -1,4 +1,4 @@
-import { Anchor, createTheme } from "@mantine/core";
+import { Anchor, Tooltip, createTheme } from "@mantine/core";
 
 /**
  * Minimal native Mantine theme — High-Contrast Monochrome Red + Geist Variable.
@@ -63,6 +63,13 @@ export const mantineTheme = createTheme({
       defaultProps: {
         c: "var(--mantine-color-text)",
         underline: "hover",
+      },
+    }),
+    // WCAG 2.2 SC 1.4.13 defaults: focus-visible + hover trigger, hoverable popup.
+    Tooltip: Tooltip.extend({
+      defaultProps: {
+        events: { hover: true, focus: true, touch: false },
+        interactive: true,
       },
     }),
   },

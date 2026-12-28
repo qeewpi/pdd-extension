@@ -1,6 +1,6 @@
 import * as React from "react";
-import { ActionIcon, Tooltip } from "@mantine/core";
 import { LayoutGrid01 } from "@untitledui/icons";
+import { IconButton } from "@/components/icon-button";
 
 const DEBUG_STORAGE_KEY = "pdd-debug";
 const INSPECTOR_ATTR = "data-pdd-insp";
@@ -512,18 +512,16 @@ export function LayoutInspector() {
   if (!unlocked) return null;
 
   return (
-    <Tooltip label="Layout Inspector (Alt+Shift+P · click to pin · Esc to exit)">
-      <ActionIcon
-        data-pdd-insp="toggle"
-        size="md"
-        variant={enabled ? "light" : "default"}
-        color={enabled ? "cyan" : undefined}
-        aria-label="Toggle Layout Inspector"
-        aria-pressed={enabled}
-        onClick={() => setEnabled((prev) => !prev)}
-      >
-        <LayoutGrid01 size={16} />
-      </ActionIcon>
-    </Tooltip>
+    <IconButton
+      data-pdd-insp="toggle"
+      label="Toggle Layout Inspector (Alt+Shift+P · click to pin · Esc to exit)"
+      customIcon={<LayoutGrid01 size={16} />}
+      iconExceptionReason="Debug-only layout inspector toggle"
+      size="md"
+      variant={enabled ? "light" : "default"}
+      color={enabled ? "cyan" : undefined}
+      aria-pressed={enabled}
+      onClick={() => setEnabled((prev) => !prev)}
+    />
   );
 }

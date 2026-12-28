@@ -59,7 +59,13 @@ export default [
       "ui-harmony/no-arbitrary-scale-values": "error",
       "ui-harmony/no-undefined-css-tokens": "error",
       "ui-harmony/icon-button-accessible-name": "error",
+      "ui-harmony/use-icon-button-primitive": "error",
+      "ui-harmony/no-native-title-on-interactive": "error",
+      "ui-harmony/tooltip-a11y-parity": "error",
+      "ui-harmony/no-single-item-menu": "error",
       "ui-harmony/typography-hierarchy": "error",
+      "ui-harmony/no-loading-spinner-button": "error",
+      "ui-harmony/prefer-chip-for-toggle-pills": "error",
     },
   },
   {

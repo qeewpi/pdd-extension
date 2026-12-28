@@ -1,6 +1,5 @@
 import * as React from "react";
 import {
-  ActionIcon,
   Alert,
   Badge,
   Box,
@@ -40,16 +39,20 @@ import {
   ChevronRight,
   ChevronSelectorVertical,
   ChevronUp,
-  Edit02,
   RefreshCw01,
   SearchLg,
   Tag01,
   Trash01,
 } from "@untitledui/icons";
 import { ColumnVisibilityMenu } from "@/components/column-visibility-menu";
+import { IconButton } from "@/components/icon-button";
 import { ExternalProductLink } from "@/components/external-product-link";
 import type { DataTableSortDescriptor } from "@/components/data-table";
 import { ItemThumb } from "@/components/item-thumb";
+import {
+  ColumnResizeHandle,
+  useResizableColumns,
+} from "@/hooks/use-resizable-columns";
 import { formatConvertedCny, type CurrencySettings } from "@/lib/currency";
 import { usePriceCompare } from "@/lib/price-compare-storage";
 import { useTextTranslation } from "@/lib/translate";
@@ -72,6 +75,8 @@ const COMPARE_COLUMNS: {
   label: string;
   allowsSorting?: boolean;
   minWidth?: number;
+  defaultWidth?: number;
+  resizable?: boolean;
   align?: "left" | "right";
 }[] = [
   { id: "item", label: "Brand / Seller / SKU", minWidth: 260 },
@@ -79,7 +84,7 @@ const COMPARE_COLUMNS: {
   { id: "unitPrice", label: "Unit Price", allowsSorting: true, minWidth: 100 },
   { id: "vsLow", label: "vs Low", allowsSorting: true, minWidth: 88 },
   { id: "scraped", label: "Scraped", minWidth: 88 },
-  { id: "actions", label: "Actions", minWidth: 64, align: "right" },
+  { id: "actions", label: "Actions", minWidth: 64, resizable: false, align: "right" },
 ];
 
 const DEFAULT_VISIBLE_COMPARE_COLUMNS: CompareColumnId[] = COMPARE_COLUMNS.map(
@@ -234,6 +239,20 @@ export function PriceCompareView({
       c.id === "unitPrice" ? { ...c, label: `¥/${unit}` } : c
     );
   }, [visibleColumns, groups, activeGroupId]);
+
+  const {
+    resizingId,
+    startResize,
+    resetColumnWidth,
+    handleKeyDown,
+    getTableMinWidth,
+    getColWidth,
+  } = useResizableColumns("price-compare", COMPARE_COLUMNS);
+
+  const tableMinWidth = React.useMemo(
+    () => Math.max(720, getTableMinWidth(activeColumns, 40)),
+    [activeColumns, getTableMinWidth]
+  );
 
   const translationTexts = React.useMemo(() => {
     const out: string[] = [];
@@ -909,14 +928,14 @@ export function PriceCompareView({
                 <Text size="xs" fw={600} tt="uppercase" c="dimmed">
                   Products ({groups.length})
                 </Text>
-                <ActionIcon
+                <IconButton
+                  label="Collapse sidebar"
+                  customIcon={<ChevronLeft size={14} />}
+                  iconExceptionReason="Sidebar collapse control in rail header"
                   variant="default"
                   size="sm"
-                  aria-label="Collapse sidebar"
                   onClick={() => setRailOpen(false)}
-                >
-                  <ChevronLeft size={14} />
-                </ActionIcon>
+                />
               </Group>
               <TextInput
                 size="xs"
@@ -967,18 +986,18 @@ export function PriceCompareView({
                                 >
                                   {count}
                                 </Badge>
-                                <ActionIcon
+                                <IconButton
+                                  icon="edit"
+                                  iconSize={12}
+                                  label={`Edit ${g.name}`}
                                   variant="subtle"
                                   size="xs"
                                   color="gray"
-                                  aria-label={`Edit ${g.name}`}
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     openEditModal(g.id);
                                   }}
-                                >
-                                  <Edit02 size={12} />
-                                </ActionIcon>
+                                />
                               </Group>
                             }
                             onClick={() => {
@@ -1000,37 +1019,35 @@ export function PriceCompareView({
           </>
         ) : (
           <Stack align="center" gap="xs" py="sm">
-            <ActionIcon
+            <IconButton
+              label="Expand sidebar"
+              customIcon={<ChevronRight size={16} />}
+              iconExceptionReason="Sidebar expand control in collapsed slim rail"
               variant="default"
               size="md"
-              aria-label="Expand sidebar"
               onClick={() => setRailOpen(true)}
-            >
-              <ChevronRight size={16} />
-            </ActionIcon>
+            />
             {groups.map((g) => {
               const active = g.id === activeGroup?.id;
               const count = skus.filter((s) => s.groupId === g.id).length;
               return (
-                <Tooltip
+                <IconButton
                   key={g.id}
                   label={`${g.name} (${count})`}
-                  position="right"
-                >
-                  <ActionIcon
-                    variant={active ? "light" : "subtle"}
-                    size="md"
-                    aria-label={`${g.name} (${count})`}
-                    onClick={() => {
-                      setActiveGroupId(g.id);
-                      setSelectedKey(null);
-                    }}
-                  >
+                  tooltipPosition="right"
+                  customIcon={
                     <Text size="sm">
                       {g.icon || g.name.charAt(0).toUpperCase()}
                     </Text>
-                  </ActionIcon>
-                </Tooltip>
+                  }
+                  iconExceptionReason="User-selected product emoji or monogram in collapsed rail"
+                  variant={active ? "light" : "subtle"}
+                  size="md"
+                  onClick={() => {
+                    setActiveGroupId(g.id);
+                    setSelectedKey(null);
+                  }}
+                />
               );
             })}
           </Stack>
@@ -1071,9 +1088,14 @@ export function PriceCompareView({
             </Button>
             <Button
               size="sm"
-              loading={isScrapingQuery}
               disabled={isScrapingQuery}
-              leftSection={<RefreshCw01 size={16} />}
+              aria-busy={isScrapingQuery}
+              leftSection={
+                <RefreshCw01
+                  size={16}
+                  className={isScrapingQuery ? "pdd-icon-spin" : undefined}
+                />
+              }
               onClick={() => {
                 setScrapeQuery(activeGroup?.name || "");
                 setScrapeModalOpen(true);
@@ -1303,13 +1325,26 @@ export function PriceCompareView({
               </Text>
             </Stack>
           ) : (
-            <Table.ScrollContainer minWidth={720}>
+            <Table.ScrollContainer minWidth={tableMinWidth}>
               <Table
                 aria-label="Price comparison table"
                 highlightOnHover
                 verticalSpacing="xs"
                 horizontalSpacing="md"
+                style={{ width: "100%", tableLayout: "fixed" }}
               >
+                <colgroup>
+                  <col style={{ width: 40 }} />
+                  {activeColumns.map((column) => {
+                    const w = getColWidth(column, activeColumns, "item");
+                    return (
+                      <col
+                        key={column.id}
+                        style={w !== undefined ? { width: w } : undefined}
+                      />
+                    );
+                  })}
+                </colgroup>
                 <Table.Thead>
                   <Table.Tr>
                     <Table.Th style={{ width: 40 }}>
@@ -1323,21 +1358,25 @@ export function PriceCompareView({
                     </Table.Th>
                     {activeColumns.map((column) => {
                       const isSorted = sortDescriptor.column === column.id;
+                      const canResize = column.resizable !== false;
                       return (
                         <Table.Th
                           key={column.id}
                           style={{
+                            position: "relative",
                             minWidth: column.minWidth,
                             textAlign: column.align ?? "left",
                             whiteSpace: "nowrap",
+                            overflow: "hidden",
                           }}
                         >
                           {column.allowsSorting ? (
                             <UnstyledButton
                               onClick={() => handleSort(column.id)}
+                              style={{ width: "100%" }}
                             >
                               <Group gap={4} wrap="nowrap">
-                                <Text size="xs" fw={600} c="dimmed">
+                                <Text size="xs" fw={600} c="dimmed" truncate="end">
                                   {column.label}
                                 </Text>
                                 {isSorted ? (
@@ -1352,9 +1391,22 @@ export function PriceCompareView({
                               </Group>
                             </UnstyledButton>
                           ) : (
-                            <Text size="xs" fw={600} c="dimmed">
+                            <Text size="xs" fw={600} c="dimmed" truncate="end">
                               {column.id === "actions" ? "" : column.label}
                             </Text>
+                          )}
+                          {canResize && (
+                            <ColumnResizeHandle
+                              label={column.label}
+                              isResizing={resizingId === column.id}
+                              onPointerDown={(e) =>
+                                startResize(e, column.id, column.minWidth)
+                              }
+                              onDoubleClick={() => resetColumnWidth(column.id)}
+                              onKeyDown={(e) =>
+                                handleKeyDown(e, column.id, column.minWidth)
+                              }
+                            />
                           )}
                         </Table.Th>
                       );
@@ -1580,22 +1632,19 @@ export function PriceCompareView({
                                   style={{ textAlign: "right" }}
                                   onClick={(e) => e.stopPropagation()}
                                 >
-                                  <Tooltip label="Delete">
-                                    <ActionIcon
-                                      variant="subtle"
-                                      color="gray"
-                                      size="sm"
-                                      aria-label={`Remove ${item.skuSpec}`}
-                                      onClick={() =>
-                                        setConfirmDeleteSku({
-                                          key: item.key,
-                                          label: `${item.brand} — ${item.skuSpec}`,
-                                        })
-                                      }
-                                    >
-                                      <Trash01 size={14} />
-                                    </ActionIcon>
-                                  </Tooltip>
+                                  <IconButton
+                                    icon="delete"
+                                    label={`Remove ${item.skuSpec}`}
+                                    variant="subtle"
+                                    color="gray"
+                                    size="sm"
+                                    onClick={() =>
+                                      setConfirmDeleteSku({
+                                        key: item.key,
+                                        label: `${item.brand} — ${item.skuSpec}`,
+                                      })
+                                    }
+                                  />
                                 </Table.Td>
                               );
                           }
@@ -1654,15 +1703,15 @@ export function PriceCompareView({
             </Text>
             <SimpleGrid cols={{ base: 5, xs: 9 }} spacing="xs">
               {PRODUCT_ICONS.map((ic) => (
-                <ActionIcon
+                <IconButton
                   key={ic}
+                  label={`Select icon ${ic}`}
+                  customIcon={<Text size="md">{ic}</Text>}
+                  iconExceptionReason="Emoji picker option button"
                   variant={editIcon === ic ? "light" : "default"}
                   size="lg"
-                  aria-label={`Select icon ${ic}`}
                   onClick={() => setEditIcon(ic)}
-                >
-                  <Text size="md">{ic}</Text>
-                </ActionIcon>
+                />
               ))}
               <TextInput
                 size="xs"

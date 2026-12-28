@@ -194,7 +194,10 @@ export function useExtensionOrders() {
         );
         return true;
       }
-      setExtractStatus(res?.reason || "Could not read orders from this page.");
+      setExtractStatus(
+        res?.reason ||
+          "No orders found on this page. Make sure your orders list is loaded and try again."
+      );
       return false;
     },
     []
@@ -204,7 +207,9 @@ export function useExtensionOrders() {
     async (autoScroll: boolean) => {
       const api = getBrowserApi();
       if (!api?.tabs?.query || !api?.tabs?.sendMessage) {
-        setExtractStatus("Preview mode: open in Firefox extension to extract.");
+        setExtractStatus(
+          "Extension required — open this page inside the Firefox add-on to extract."
+        );
         return;
       }
 
@@ -214,18 +219,24 @@ export function useExtensionOrders() {
         const tabs = await api.tabs.query({ active: true, currentWindow: true });
         const activeTab = tabs[0];
         if (!activeTab?.id) {
-          setExtractStatus("No active tab found.");
+          setExtractStatus(
+            "No active browser tab found. Open your Pinduoduo orders page and try again."
+          );
           return;
         }
 
         if (!isPddUrl(activeTab.url)) {
-          setExtractStatus("Open mobile.pinduoduo.com/orders.html to extract.");
+          setExtractStatus(
+            "Open your Pinduoduo orders page first, then scan."
+          );
           return;
         }
 
         await extractFromTab(activeTab, autoScroll);
       } catch {
-        setExtractStatus("Reload the PDD tab and try again.");
+        setExtractStatus(
+          "Couldn't reach the PDD tab. Reload it and try again."
+        );
       } finally {
         setIsExtracting(false);
       }
@@ -237,7 +248,9 @@ export function useExtensionOrders() {
     async (autoScroll = true) => {
       const api = getBrowserApi();
       if (!api?.tabs?.query || !api?.tabs?.sendMessage) {
-        setExtractStatus("Preview mode: open in Firefox extension to scan.");
+        setExtractStatus(
+          "Extension required — open this page inside the Firefox add-on to scan."
+        );
         return;
       }
 
@@ -261,14 +274,16 @@ export function useExtensionOrders() {
 
         if (!targetTab?.id) {
           setExtractStatus(
-            "No PDD tab open — click Open PDD Orders first, then scan."
+            "No Pinduoduo orders tab open. Open it first, then scan."
           );
           return;
         }
 
         await extractFromTab(targetTab, autoScroll);
       } catch {
-        setExtractStatus("Reload the PDD orders tab and try again.");
+        setExtractStatus(
+          "Couldn't reach the PDD orders tab. Reload it and try again."
+        );
       } finally {
         setIsExtracting(false);
       }

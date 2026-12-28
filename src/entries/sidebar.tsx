@@ -11,6 +11,7 @@ import {
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import "@mantine/core/styles.css";
+import "@/styles/motion.css";
 import { mantineTheme } from "@/theme";
 
 function SidebarApp() {

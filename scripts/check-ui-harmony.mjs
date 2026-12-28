@@ -254,7 +254,386 @@ function analyzeGeometry() {
     }
   }
 
+  // 6. Icon-Only Button & Tooltip Static Parity Checks
+  const allButtons = Array.from(document.querySelectorAll("button")).filter(
+    (el) => isVisible(el) && !el.closest(".mantine-Switch-root")
+  );
+  for (const btn of allButtons) {
+    const visibleText = (btn.innerText || "").trim();
+    const ariaLabel = btn.getAttribute("aria-label")?.trim() || "";
+    const ariaLabelledBy = btn.getAttribute("aria-labelledby")?.trim() || "";
+    const nativeTitle = btn.getAttribute("title");
+
+    if (nativeTitle !== null) {
+      errors.push({
+        rule: "no-native-title-on-button",
+        message: `Button ${describeEl(btn)} has native HTML title="${nativeTitle}". Use visible label or <IconButton label="..." />.`,
+      });
+    }
+
+    if (!visibleText && !ariaLabel && !ariaLabelledBy) {
+      errors.push({
+        rule: "icon-button-accessible-name",
+        message: `Icon-only button ${describeEl(btn)} has no visible text and no aria-label / aria-labelledby.`,
+      });
+    }
+
+    if (btn.getAttribute("data-icon-button") === "true") {
+      const tipLabel = btn.getAttribute("data-tooltip-label") ?? "";
+      if (!tipLabel || tipLabel !== ariaLabel) {
+        errors.push({
+          rule: "icon-button-tooltip-parity",
+          message: `<IconButton> ${describeEl(btn)} has mismatched aria-label="${ariaLabel}" vs tooltip label="${tipLabel}".`,
+        });
+      }
+    }
+  }
+
+  // 7. Responsive & Resizable Table Invariants
+  for (const table of document.querySelectorAll("table")) {
+    if (!isVisible(table)) continue;
+    const style = window.getComputedStyle(table);
+    if (style.tableLayout !== "fixed") {
+      errors.push({
+        rule: "table-fixed-layout",
+        message: `Table ${describeEl(table)} should use table-layout: fixed for deterministic column resizing.`,
+      });
+    }
+
+    const colgroup = table.querySelector("colgroup");
+    const headerRow = table.querySelector("thead tr");
+    if (headerRow) {
+      const ths = Array.from(headerRow.children).filter(isVisible);
+      const cols = colgroup ? Array.from(colgroup.children) : [];
+      if (cols.length < ths.length) {
+        errors.push({
+          rule: "table-colgroup-present",
+          message: `Table ${describeEl(table)} has ${ths.length} visible header columns but only ${cols.length} <col> elements in <colgroup>.`,
+        });
+      }
+    }
+
+    const handles = Array.from(
+      table.querySelectorAll('thead [role="separator"][aria-orientation="vertical"]')
+    );
+    if (handles.length === 0) {
+      errors.push({
+        rule: "table-resizable-handles",
+        message: `Table ${describeEl(table)} has no column resize handles ([role="separator"][aria-orientation="vertical"]).`,
+      });
+    } else {
+      for (const h of handles) {
+        if (!h.getAttribute("aria-label")?.trim()) {
+          errors.push({
+            rule: "table-resize-handle-label",
+            message: `Column resize handle inside ${describeEl(table)} is missing aria-label.`,
+          });
+        }
+      }
+    }
+
+    // Table should expand to fill its scroll container's visible width
+    const scroller = table.closest(".mantine-Table-scrollContainer") || table.parentElement;
+    if (scroller) {
+      const tableW = table.getBoundingClientRect().width;
+      const scrollerW = scroller.getBoundingClientRect().width;
+      if (tableW + 2 < scrollerW) {
+        errors.push({
+          rule: "table-fills-container",
+          message: `Table ${describeEl(table)} (${Math.round(tableW)}px) does not fill container width (${Math.round(scrollerW)}px).`,
+        });
+      }
+    }
+
+    // Check th/td computed text-align parity and trailing Actions right-alignment
+    const firstBodyRow = table.querySelector("tbody tr");
+    if (headerRow && firstBodyRow) {
+      const ths = Array.from(headerRow.children).filter(isVisible);
+      const tds = Array.from(firstBodyRow.children).filter(isVisible);
+      const cols = Math.min(ths.length, tds.length);
+      for (let i = 0; i < cols; i++) {
+        const thText = (ths[i].textContent || "").trim().toLowerCase();
+        const thAlign = window.getComputedStyle(ths[i]).textAlign;
+        const tdAlign = window.getComputedStyle(tds[i]).textAlign;
+        const norm = (a) => (a === "start" ? "left" : a === "end" ? "right" : a);
+
+        if (norm(thAlign) !== norm(tdAlign)) {
+          warnings.push({
+            rule: "table-column-text-align",
+            message: `Column ${i + 1} (${describeEl(ths[i])}) header text-align (${norm(thAlign)}) mismatches cell text-align (${norm(tdAlign)}).`,
+          });
+        }
+        if (thText === "actions" && norm(tdAlign) !== "right") {
+          warnings.push({
+            rule: "table-actions-right-align",
+            message: `Trailing "Actions" column (${describeEl(ths[i])}) should be right-aligned (got ${norm(tdAlign)}).`,
+          });
+        }
+      }
+    }
+
+    // Check tabular numerals on currency/percentage table cells
+    const numericRe = /(?:[¥$₱€£]\s*\d|\b\d+(?:\.\d+)?%)/;
+    for (const td of table.querySelectorAll("tbody td")) {
+      if (!isVisible(td)) continue;
+      const walker = document.createTreeWalker(td, NodeFilter.SHOW_TEXT);
+      let node;
+      while ((node = walker.nextNode())) {
+        const txt = (node.nodeValue || "").trim();
+        if (!txt || !numericRe.test(txt)) continue;
+        const el = node.parentElement;
+        if (!el) continue;
+        const fvn = window.getComputedStyle(el).fontVariantNumeric || "";
+        if (!fvn.includes("tabular-nums")) {
+          warnings.push({
+            rule: "tabular-nums-currency",
+            message: `Numeric table value "${txt.slice(0, 24)}" should use font-variant-numeric: tabular-nums.`,
+          });
+          break;
+        }
+      }
+    }
+  }
+
   return { errors, warnings };
+}
+
+/**
+ * Live Playwright check that column resize handles actually resize & persist widths.
+ */
+async function checkResizableTables(page) {
+  const errors = [];
+  const handle = page
+    .locator('table thead [role="separator"][aria-orientation="vertical"]:visible')
+    .first();
+  if ((await handle.count()) === 0) return errors;
+
+  const th = handle.locator("xpath=ancestor::th[1]");
+  const before = (await th.boundingBox())?.width ?? 0;
+
+  await handle.focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await page.waitForTimeout(150);
+
+  const after = (await th.boundingBox())?.width ?? 0;
+  if (after <= before + 8) {
+    errors.push({
+      rule: "table-resize-behavior",
+      message: `Resizing column via keyboard did not increase width (${Math.round(before)}px -> ${Math.round(after)}px).`,
+    });
+  }
+
+  const persisted = await page.evaluate(() =>
+    Object.keys(localStorage).some((k) => k.startsWith("pdd-col-widths:"))
+  );
+  if (!persisted) {
+    errors.push({
+      rule: "table-resize-persist",
+      message: "Resized column width was not persisted to localStorage (pdd-col-widths:*).",
+    });
+  }
+
+  // Reset via Enter so subsequent checks see clean defaults
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(100);
+  return errors;
+}
+
+/**
+ * Static CSS check: fail if any tooltip selector uses :hover without :focus / :focus-visible.
+ */
+function checkCssTooltipRules(stylesDir) {
+  const errors = [];
+  if (!fs.existsSync(stylesDir)) return errors;
+
+  const files = fs
+    .readdirSync(stylesDir, { recursive: true })
+    .filter((f) => typeof f === "string" && f.endsWith(".css"));
+
+  for (const rel of files) {
+    const full = path.join(stylesDir, rel);
+    const content = fs.readFileSync(full, "utf8");
+    const selectorBlocks = content.matchAll(/([^{}]+)\{[^{}]*\}/g);
+    for (const match of selectorBlocks) {
+      const selector = match[1].trim().replace(/\s+/g, " ");
+      if (
+        /(?:tooltip|\[role=["']?tooltip["']?\])/i.test(selector) &&
+        selector.includes(":hover") &&
+        !selector.includes(":focus") &&
+        !selector.includes(":focus-visible")
+      ) {
+        errors.push({
+          rule: "css-tooltip-hover-only",
+          message: `${rel}: Tooltip CSS selector "${selector}" triggers on :hover without :focus / :focus-visible (WCAG 2.2 SC 1.4.13).`,
+        });
+      }
+    }
+  }
+  return errors;
+}
+
+/**
+ * Static CSS check: fail if prefers-reduced-motion disables animation on essential
+ * progress/spinner indicators (decorative motion may pause; busy indicators must stay visible).
+ */
+function checkCssReducedMotionSpinners(stylesDir) {
+  const errors = [];
+  if (!fs.existsSync(stylesDir)) return errors;
+
+  const files = fs
+    .readdirSync(stylesDir, { recursive: true })
+    .filter((f) => typeof f === "string" && f.endsWith(".css"));
+
+  const reducedMotionRe =
+    /@media\s*\([^)]*prefers-reduced-motion\s*:\s*reduce[^)]*\)\s*\{((?:[^{}]*\{[^{}]*\})*[^{}]*)\}/gi;
+  const spinnerSelectorRe = /(?:^|[^a-z])(?:spin|spinner|loader|progress)(?:[^a-z]|$)/i;
+
+  for (const rel of files) {
+    const full = path.join(stylesDir, rel);
+    const content = fs.readFileSync(full, "utf8");
+    for (const block of content.matchAll(reducedMotionRe)) {
+      const inner = block[1];
+      for (const rule of inner.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        const selector = rule[1].trim().replace(/\s+/g, " ");
+        const body = rule[2];
+        if (spinnerSelectorRe.test(selector) && /\banimation\s*:\s*none\b/i.test(body)) {
+          errors.push({
+            rule: "css-reduced-motion-spinner",
+            message: `${rel}: "${selector}" sets animation: none inside prefers-reduced-motion: reduce. Keep essential progress indicators distinguishable (pause only decorative motion).`,
+          });
+        }
+      }
+    }
+  }
+  return errors;
+}
+
+/**
+ * Live Playwright check for WCAG 2.2 SC 1.4.13 tooltip behavior on <IconButton> controls:
+ *  - Opens on keyboard focus (Tab / focus-visible) with verbatim aria-label match
+ *  - Dismisses on Escape without moving focus
+ *  - Opens on hover and stays open when moving pointer onto tooltip (hoverable)
+ */
+async function checkIconButtonTooltips(page) {
+  const errors = [];
+  const buttons = page.locator('button[data-icon-button="true"]:visible');
+  const count = await buttons.count();
+  if (count === 0) return errors;
+
+  // Test the first visible <IconButton> thoroughly with real keyboard/pointer events
+  const btn = buttons.first();
+  const expectedLabel = (await btn.getAttribute("aria-label"))?.trim() || "";
+  if (!expectedLabel) {
+    errors.push({
+      rule: "tooltip-behavior/missing-label",
+      message: "First visible <IconButton> is missing aria-label.",
+    });
+    return errors;
+  }
+
+  // 1. Trigger via keyboard focus (Tab from body or direct focus after pressing Tab)
+  await page.evaluate(() => {
+    const el = document.querySelector('button[data-icon-button="true"]');
+    if (el instanceof HTMLElement) el.focus();
+  });
+  // Dispatch a keyboard-origin focus-visible check using Tab to trigger :focus-visible
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
+  const tooltip = page.locator('[role="tooltip"]:visible').first();
+
+  try {
+    await tooltip.waitFor({ state: "visible", timeout: 1500 });
+    const tipText = (await tooltip.innerText()).trim();
+    if (tipText !== expectedLabel) {
+      errors.push({
+        rule: "tooltip-behavior/verbatim-parity",
+        message: `<IconButton> tooltip text "${tipText}" does not match aria-label "${expectedLabel}" verbatim.`,
+      });
+    }
+  } catch {
+    // Re-try explicitly on the first IconButton in case Tab landed elsewhere
+    await btn.focus();
+    await page.waitForTimeout(150);
+    const activeLabel = await page.evaluate(() =>
+      document.activeElement?.getAttribute("aria-label")
+    );
+    const visibleTip = await page
+      .locator('[role="tooltip"]:visible')
+      .first()
+      .innerText()
+      .catch(() => null);
+    if (!visibleTip) {
+      errors.push({
+        rule: "tooltip-behavior/focus-open",
+        message: `Tooltip did not open on keyboard focus for <IconButton> "${activeLabel || expectedLabel}".`,
+      });
+    } else if (visibleTip.trim() !== (activeLabel || expectedLabel)) {
+      errors.push({
+        rule: "tooltip-behavior/verbatim-parity",
+        message: `<IconButton> tooltip text "${visibleTip.trim()}" does not match aria-label "${activeLabel || expectedLabel}" verbatim.`,
+      });
+    }
+  }
+
+  // 2. Dismiss via Escape without moving focus
+  const focusedBefore = await page.evaluate(() =>
+    document.activeElement?.getAttribute("aria-label")
+  );
+  if (await page.locator('[role="tooltip"]:visible').count()) {
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(200);
+    const stillVisible = await page.locator('[role="tooltip"]:visible').count();
+    if (stillVisible > 0) {
+      errors.push({
+        rule: "tooltip-behavior/escape-dismiss",
+        message: `Tooltip did not dismiss on Escape for <IconButton> "${focusedBefore}".`,
+      });
+    }
+    const focusedAfter = await page.evaluate(() =>
+      document.activeElement?.getAttribute("aria-label")
+    );
+    if (focusedBefore && focusedAfter !== focusedBefore) {
+      errors.push({
+        rule: "tooltip-behavior/escape-keeps-focus",
+        message: `Pressing Escape moved focus away from "${focusedBefore}" to "${focusedAfter}".`,
+      });
+    }
+  }
+
+  // 3. Hover trigger + hoverable popup (WCAG 1.4.13)
+  await page.evaluate(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  });
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(150);
+  await btn.hover();
+  try {
+    await tooltip.waitFor({ state: "visible", timeout: 1500 });
+    const box = await tooltip.boundingBox();
+    if (box) {
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.waitForTimeout(250);
+      const stillOpen = await tooltip.isVisible();
+      if (!stillOpen) {
+        errors.push({
+          rule: "tooltip-behavior/hoverable",
+          message: `Tooltip closed when moving pointer onto it for <IconButton> "${expectedLabel}".`,
+        });
+      }
+    }
+  } catch {
+    errors.push({
+      rule: "tooltip-behavior/hover-open",
+      message: `Tooltip did not open on pointer hover for <IconButton> "${expectedLabel}".`,
+    });
+  } finally {
+    await page.mouse.move(0, 0);
+  }
+
+  return errors;
 }
 
 async function launchBrowser() {
@@ -286,6 +665,27 @@ async function run() {
   let totalErrors = 0;
   let totalWarnings = 0;
 
+  // 0. Static CSS tooltip :hover-without-:focus check
+  const stylesDir = path.resolve(ROOT, "src/styles");
+  const cssErrors = checkCssTooltipRules(stylesDir);
+  if (cssErrors.length > 0) {
+    totalErrors += cssErrors.length;
+    console.log(`\n[FAIL] CSS Tooltip Rules — ${cssErrors.length} error(s)`);
+    for (const err of cssErrors) {
+      console.log(`  ERROR [${err.rule}]: ${err.message}`);
+    }
+  }
+
+  // 0b. Static CSS reduced-motion essential spinner check
+  const motionErrors = checkCssReducedMotionSpinners(stylesDir);
+  if (motionErrors.length > 0) {
+    totalErrors += motionErrors.length;
+    console.log(`\n[FAIL] CSS Reduced Motion Rules — ${motionErrors.length} error(s)`);
+    for (const err of motionErrors) {
+      console.log(`  ERROR [${err.rule}]: ${err.message}`);
+    }
+  }
+
   try {
     for (const surface of SURFACES) {
       const surfaceFile = path.join(DIST_DIR, surface.path.replace(/^\//, ""));
@@ -312,7 +712,13 @@ async function run() {
         // 1. Run geometric symmetry & alignment invariants
         const geo = await page.evaluate(analyzeGeometry);
 
-        // 2. Run axe-core WCAG AA accessibility & color contrast audit
+        // 2. Run live WCAG 2.2 SC 1.4.13 tooltip & resizable-table behavior tests (once per surface in light mode)
+        const tooltipErrors =
+          theme === "light" ? await checkIconButtonTooltips(page) : [];
+        const resizeErrors =
+          theme === "light" ? await checkResizableTables(page) : [];
+
+        // 3. Run axe-core WCAG AA accessibility & color contrast audit
         await page.addScriptTag({ path: axePath });
         const axeResults = await page.evaluate(async () => {
           return await window.axe.run(document, {
@@ -338,14 +744,23 @@ async function run() {
               .map((n) => n.target.join(" "))
               .join(", ")})`,
           };
-          if (v.impact === "critical" || v.impact === "serious") {
+          if (
+            v.impact === "critical" ||
+            v.impact === "serious" ||
+            v.id === "button-name"
+          ) {
             axeErrors.push(item);
           } else {
             axeWarnings.push(item);
           }
         }
 
-        const errors = [...geo.errors, ...axeErrors];
+        const errors = [
+          ...geo.errors,
+          ...tooltipErrors,
+          ...resizeErrors,
+          ...axeErrors,
+        ];
         const warnings = [...geo.warnings, ...axeWarnings];
         totalErrors += errors.length;
         totalWarnings += warnings.length;

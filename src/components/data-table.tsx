@@ -16,6 +16,10 @@ import {
   ChevronUp,
 } from "@untitledui/icons";
 import { ColumnVisibilityMenu } from "@/components/column-visibility-menu";
+import {
+  ColumnResizeHandle,
+  useResizableColumns,
+} from "@/hooks/use-resizable-columns";
 
 export type DataTableSortDirection = "ascending" | "descending";
 
@@ -31,6 +35,8 @@ export interface DataTableColumn<TColumnId extends string> {
   isRowHeader?: boolean;
   allowsSorting?: boolean;
   minWidth?: number;
+  defaultWidth?: number;
+  resizable?: boolean;
   align?: "left" | "right" | "center";
 }
 
@@ -81,6 +87,28 @@ export function DataTable<TItem extends object, TColumnId extends string>({
     [columns, visibleColumns]
   );
 
+  const storageKey = React.useMemo(
+    () => ariaLabel.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+    [ariaLabel]
+  );
+  const {
+    resizingId,
+    startResize,
+    resetColumnWidth,
+    handleKeyDown,
+    getTableMinWidth,
+    getColWidth,
+  } = useResizableColumns(storageKey, columns);
+
+  const flexColumnId = React.useMemo(
+    () => activeColumns.find((c) => c.isRowHeader)?.id ?? activeColumns[0]?.id,
+    [activeColumns]
+  );
+  const tableMinWidth = React.useMemo(
+    () => Math.max(720, getTableMinWidth(activeColumns)),
+    [activeColumns, getTableMinWidth]
+  );
+
   const handleSort = (columnId: TColumnId) => {
     if (!onSortChange) return;
     const isSame = sortDescriptor?.column === columnId;
@@ -127,25 +155,40 @@ export function DataTable<TItem extends object, TColumnId extends string>({
       {items.length === 0 && emptyState ? (
         emptyState
       ) : (
-        <Table.ScrollContainer minWidth={720}>
+        <Table.ScrollContainer minWidth={tableMinWidth}>
           <Table
             aria-label={ariaLabel}
             highlightOnHover
             verticalSpacing="xs"
             horizontalSpacing="md"
+            style={{ width: "100%", tableLayout: "fixed" }}
           >
+            <colgroup>
+              {activeColumns.map((column) => {
+                const w = getColWidth(column, activeColumns, flexColumnId);
+                return (
+                  <col
+                    key={column.id}
+                    style={w !== undefined ? { width: w } : undefined}
+                  />
+                );
+              })}
+            </colgroup>
             <Table.Thead>
               <Table.Tr>
                 {activeColumns.map((column) => {
                   const isSorted = sortDescriptor?.column === column.id;
                   const align = column.align ?? "left";
+                  const canResize = column.resizable !== false;
                   return (
                     <Table.Th
                       key={column.id}
                       style={{
+                        position: "relative",
                         minWidth: column.minWidth,
                         textAlign: align,
                         whiteSpace: "nowrap",
+                        overflow: "hidden",
                       }}
                     >
                       {column.allowsSorting && onSortChange ? (
@@ -164,7 +207,7 @@ export function DataTable<TItem extends object, TColumnId extends string>({
                                   : "flex-start"
                             }
                           >
-                            <Text size="xs" fw={600} c="dimmed">
+                            <Text size="xs" fw={600} c="dimmed" truncate="end">
                               {column.headerLabel ?? column.label}
                             </Text>
                             {isSorted ? (
@@ -179,9 +222,22 @@ export function DataTable<TItem extends object, TColumnId extends string>({
                           </Group>
                         </UnstyledButton>
                       ) : (
-                        <Text size="xs" fw={600} c="dimmed">
+                        <Text size="xs" fw={600} c="dimmed" truncate="end">
                           {column.headerLabel ?? column.label}
                         </Text>
+                      )}
+                      {canResize && (
+                        <ColumnResizeHandle
+                          label={column.headerLabel ?? column.label}
+                          isResizing={resizingId === column.id}
+                          onPointerDown={(e) =>
+                            startResize(e, column.id, column.minWidth)
+                          }
+                          onDoubleClick={() => resetColumnWidth(column.id)}
+                          onKeyDown={(e) =>
+                            handleKeyDown(e, column.id, column.minWidth)
+                          }
+                        />
                       )}
                     </Table.Th>
                   );
@@ -201,6 +257,7 @@ export function DataTable<TItem extends object, TColumnId extends string>({
                       style={{
                         textAlign: column.align ?? "left",
                         verticalAlign: "top",
+                        overflow: "hidden",
                       }}
                     >
                       {renderCell(item, column)}

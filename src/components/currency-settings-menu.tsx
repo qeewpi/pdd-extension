@@ -1,6 +1,5 @@
 import * as React from "react";
 import {
-  ActionIcon,
   Anchor,
   Badge,
   Button,
@@ -12,7 +11,6 @@ import {
   Stack,
   Text,
   TextInput,
-  Tooltip,
 } from "@mantine/core";
 import {
   ArrowUpRight,
@@ -20,6 +18,7 @@ import {
   CoinsStacked01,
   RefreshCw01,
 } from "@untitledui/icons";
+import { IconButton } from "@/components/icon-button";
 import {
   CURRENCY_META,
   CURRENCY_OPTIONS,
@@ -234,18 +233,16 @@ export function CurrencySettingsPanel({
               </Group>
 
               {onRefreshRates && (
-                <Tooltip label="Fetch latest live rate">
-                  <ActionIcon
-                    size="xs"
-                    variant="subtle"
-                    color="gray"
-                    loading={isRefreshingRates}
-                    aria-label="Fetch latest live rate"
-                    onClick={() => void onRefreshRates(true)}
-                  >
-                    <RefreshCw01 size={12} />
-                  </ActionIcon>
-                </Tooltip>
+                <IconButton
+                  label="Fetch latest live rate"
+                  customIcon={<RefreshCw01 size={12} />}
+                  iconExceptionReason="Refresh exchange rate action in compact popover header"
+                  size="xs"
+                  variant="subtle"
+                  color="gray"
+                  loading={isRefreshingRates}
+                  onClick={() => void onRefreshRates(true)}
+                />
               )}
             </Group>
 

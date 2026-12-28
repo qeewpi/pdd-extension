@@ -8,7 +8,8 @@
 - **Always use a 1:1 HTML preview** (with Light/Dark mode toggle and full surrounding context — never ASCII/text mockups) for UI previews, and **always ask before applying changes** to `src/`, `public/`, or running a production build. See Section 2 of [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md#2-ux--product-conventions).
 - **Keep the active HTML preview in sync:** Whenever the user requests a UI tweak or refinement during review, update the HTML preview first so they can visually inspect the updated result before reviewing code changes.
 
-## 3. Verification & Extension Build
+## 3. Verification, "Pipeline" & Extension Build
+- **Terminology — "pipeline":** Whenever the user says **"pipeline"**, they mean the full deterministic CI/CD verification suite (`npm run check`, comprising Layer 1 ESLint `npm run lint`, `npm run typecheck`, `npm run build`, and Layer 2 Playwright + `axe-core` `npm run check:ui`).
 - After **any** approved code, UI, token, or extension change (`src/`, `public/`, `vite.config.ts`, or HTML entrypoints), run `npm run check` (which runs `npm run lint`, `npm run typecheck`, `npm run build`, and `npm run check:ui`) to deterministically verify UI/UX harmony, accessibility, zero TypeScript/CSS errors, and keep `dist/` up to date for loading/reloading in Firefox.
   - **Layer 1 (`npm run lint`):** ESLint static UI/UX harmony rules (`eslint-rules/ui-harmony.mjs`), `react-hooks`, and `jsx-a11y`.
   - **Layer 2 (`npm run check:ui`):** Playwright + `axe-core` rendered symmetry, alignment, overflow, hit-target, and Light/Dark WCAG AA contrast checks (`scripts/check-ui-harmony.mjs`).
