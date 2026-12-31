@@ -45,6 +45,7 @@ import {
 } from "@/components/data-table";
 import { ItemThumb } from "@/components/item-thumb";
 import { OrderStatusBadge } from "@/components/order-status-badge";
+import { PaginationFooter } from "@/components/pagination-footer";
 import { LatestTrackingBar } from "@/components/tracking-preview";
 import {
   convertFromCny,
@@ -249,6 +250,29 @@ export function DashboardView({
   const [expandedTrackingGroups, setExpandedTrackingGroups] = React.useState<
     Record<string, boolean>
   >({});
+
+  const [groupedPage, setGroupedPage] = React.useState(1);
+  const [groupedPageSize, setGroupedPageSize] = React.useState<number>(() => {
+    if (typeof window === "undefined") return 10;
+    const saved = Number(localStorage.getItem("pdd-dashboard-grouped-page-size"));
+    return [5, 10, 20].includes(saved) ? saved : 10;
+  });
+  React.useEffect(() => {
+    localStorage.setItem(
+      "pdd-dashboard-grouped-page-size",
+      String(groupedPageSize)
+    );
+  }, [groupedPageSize]);
+
+  const [flatPage, setFlatPage] = React.useState(1);
+  const [flatPageSize, setFlatPageSize] = React.useState<number>(() => {
+    if (typeof window === "undefined") return 10;
+    const saved = Number(localStorage.getItem("pdd-dashboard-flat-page-size"));
+    return [10, 20, 50].includes(saved) ? saved : 10;
+  });
+  React.useEffect(() => {
+    localStorage.setItem("pdd-dashboard-flat-page-size", String(flatPageSize));
+  }, [flatPageSize]);
 
   const activeRate = getActiveRate(currencySettings);
 
@@ -495,6 +519,40 @@ export function DashboardView({
       }
     });
   }, [filteredOrders, sortDescriptor, trackingSnapshotByGroup]);
+
+  // Reset pagination to page 1 when search, filters, or sort change
+  React.useEffect(() => {
+    setGroupedPage(1);
+    setFlatPage(1);
+  }, [query, hiddenStatuses, activeFacets, groupSort, sortDescriptor]);
+
+  const totalGroupedPages = Math.max(
+    1,
+    Math.ceil(sortedGroups.length / groupedPageSize)
+  );
+  const safeGroupedPage = Math.min(groupedPage, totalGroupedPages);
+  React.useEffect(() => {
+    if (groupedPage > totalGroupedPages) setGroupedPage(totalGroupedPages);
+  }, [groupedPage, totalGroupedPages]);
+
+  const paginatedGroups = React.useMemo(() => {
+    const start = (safeGroupedPage - 1) * groupedPageSize;
+    return sortedGroups.slice(start, start + groupedPageSize);
+  }, [sortedGroups, safeGroupedPage, groupedPageSize]);
+
+  const totalFlatPages = Math.max(
+    1,
+    Math.ceil(sortedOrders.length / flatPageSize)
+  );
+  const safeFlatPage = Math.min(flatPage, totalFlatPages);
+  React.useEffect(() => {
+    if (flatPage > totalFlatPages) setFlatPage(totalFlatPages);
+  }, [flatPage, totalFlatPages]);
+
+  const paginatedOrders = React.useMemo(() => {
+    const start = (safeFlatPage - 1) * flatPageSize;
+    return sortedOrders.slice(start, start + flatPageSize);
+  }, [sortedOrders, safeFlatPage, flatPageSize]);
 
   const totalSpend = filteredOrders.reduce((s, o) => s + o.orderAmount, 0);
   const allConsolidatedCount = allGroups.filter(
@@ -1042,7 +1100,7 @@ export function DashboardView({
               </Paper>
             ) : viewMode === "grouped" ? (
               <Stack gap="sm">
-                {sortedGroups.map((group) => {
+                {paginatedGroups.map((group) => {
                   const isCollapsed = Boolean(collapsedGroups[group.groupKey]);
                   const hasTracking = Boolean(
                     group.trackingSnapshot &&
@@ -1343,6 +1401,19 @@ export function DashboardView({
                     </Paper>
                   );
                 })}
+                <PaginationFooter
+                  totalItems={sortedGroups.length}
+                  noun="parcels"
+                  page={safeGroupedPage}
+                  pageSize={groupedPageSize}
+                  pageSizeOptions={[5, 10, 20]}
+                  onPageChange={setGroupedPage}
+                  onPageSizeChange={(next) => {
+                    setGroupedPageSize(next);
+                    setGroupedPage(1);
+                  }}
+                  withCard
+                />
               </Stack>
             ) : (
               <DataTable
@@ -1354,10 +1425,25 @@ export function DashboardView({
                 visibleColumns={visibleColumns}
                 defaultVisibleColumns={DEFAULT_VISIBLE_COLUMNS}
                 onVisibleColumnsChange={setVisibleColumns}
-                items={sortedOrders}
+                items={paginatedOrders}
                 getRowId={(order) => order.orderSn}
                 sortDescriptor={sortDescriptor}
                 onSortChange={setSortDescriptor}
+                footer={
+                  <PaginationFooter
+                    totalItems={sortedOrders.length}
+                    noun="orders"
+                    page={safeFlatPage}
+                    pageSize={flatPageSize}
+                    pageSizeOptions={[10, 20, 50]}
+                    onPageChange={setFlatPage}
+                    onPageSizeChange={(next) => {
+                      setFlatPageSize(next);
+                      setFlatPage(1);
+                    }}
+                    withDivider
+                  />
+                }
                 renderCell={(order, column) => {
                   const goods = order.goods[0];
                   const qty = goods?.goodsNumber ?? 1;

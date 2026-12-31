@@ -49,6 +49,7 @@ import { IconButton } from "@/components/icon-button";
 import { ExternalProductLink } from "@/components/external-product-link";
 import type { DataTableSortDescriptor } from "@/components/data-table";
 import { ItemThumb } from "@/components/item-thumb";
+import { PaginationFooter } from "@/components/pagination-footer";
 import {
   ColumnResizeHandle,
   useResizableColumns,
@@ -201,6 +202,15 @@ export function PriceCompareView({
   const [selectedRows, setSelectedRows] = React.useState<Set<string>>(
     new Set()
   );
+  const [page, setPage] = React.useState(1);
+  const [pageSize, setPageSize] = React.useState<number>(() => {
+    if (typeof window === "undefined") return 10;
+    const saved = Number(localStorage.getItem("pdd-compare-page-size"));
+    return [10, 20, 50].includes(saved) ? saved : 10;
+  });
+  React.useEffect(() => {
+    localStorage.setItem("pdd-compare-page-size", String(pageSize));
+  }, [pageSize]);
   const [cmdkOpen, setCmdkOpen] = React.useState(false);
   const [visibleColumns, setVisibleColumns] = React.useState<
     Set<CompareColumnId>
@@ -600,18 +610,38 @@ export function PriceCompareView({
     return groups.filter((g) => !q || g.name.toLowerCase().includes(q));
   }, [groups, groupSearch]);
 
+  // Reset to page 1 when filters, search, sort, or active product change
+  React.useEffect(() => {
+    setPage(1);
+  }, [activeGroupId, search, activeFilters, brandFilter, sortDescriptor]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  React.useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
+
+  const paginatedRows = React.useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return filteredRows.slice(start, start + pageSize);
+  }, [filteredRows, safePage, pageSize]);
+
   const allSelected =
-    filteredRows.length > 0 &&
-    filteredRows.every((r) => selectedRows.has(r.key));
+    paginatedRows.length > 0 &&
+    paginatedRows.every((r) => selectedRows.has(r.key));
   const someSelected =
-    filteredRows.some((r) => selectedRows.has(r.key)) && !allSelected;
+    paginatedRows.some((r) => selectedRows.has(r.key)) && !allSelected;
 
   const toggleAllRows = () => {
-    if (allSelected) {
-      setSelectedRows(new Set());
-    } else {
-      setSelectedRows(new Set(filteredRows.map((r) => r.key)));
-    }
+    setSelectedRows((prev) => {
+      const next = new Set(prev);
+      if (allSelected) {
+        for (const r of paginatedRows) next.delete(r.key);
+      } else {
+        for (const r of paginatedRows) next.add(r.key);
+      }
+      return next;
+    });
   };
 
   const toggleRowSelection = (key: string) => {
@@ -1415,7 +1445,7 @@ export function PriceCompareView({
                 </Table.Thead>
 
                 <Table.Tbody>
-                  {filteredRows.map((item) => {
+                  {paginatedRows.map((item) => {
                     const isBest = bestSku?.key === item.key;
                     const isAtl = item.vsLow <= 0.01;
                     const isChecked = selectedRows.has(item.key);
@@ -1656,6 +1686,19 @@ export function PriceCompareView({
               </Table>
             </Table.ScrollContainer>
           )}
+          <PaginationFooter
+            totalItems={filteredRows.length}
+            noun="SKUs"
+            page={safePage}
+            pageSize={pageSize}
+            pageSizeOptions={[10, 20, 50]}
+            onPageChange={setPage}
+            onPageSizeChange={(next) => {
+              setPageSize(next);
+              setPage(1);
+            }}
+            withDivider
+          />
         </Paper>
       </Stack>
 

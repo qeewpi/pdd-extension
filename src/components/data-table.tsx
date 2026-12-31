@@ -51,6 +51,8 @@ export interface DataTableProps<TItem extends object, TColumnId extends string> 
   subHeader?: React.ReactNode;
   /** Optional empty state rendered when items is empty */
   emptyState?: React.ReactNode;
+  /** Optional footer rendered flush inside the card below the table */
+  footer?: React.ReactNode;
   columns: DataTableColumn<TColumnId>[];
   visibleColumns: Set<TColumnId>;
   defaultVisibleColumns: TColumnId[];
@@ -71,6 +73,7 @@ export function DataTable<TItem extends object, TColumnId extends string>({
   headerActions,
   subHeader,
   emptyState,
+  footer,
   columns,
   visibleColumns,
   defaultVisibleColumns,
@@ -269,6 +272,7 @@ export function DataTable<TItem extends object, TColumnId extends string>({
           </Table>
         </Table.ScrollContainer>
       )}
+      {items.length > 0 && footer}
     </Paper>
   );
 }
