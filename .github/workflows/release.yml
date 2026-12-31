@@ -1,0 +1,52 @@
+name: Release Extension (.xpi)
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Verify tag matches manifest version
+        run: |
+          MANIFEST_VERSION=$(node -p "require('./public/manifest.json').version")
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          if [ "$MANIFEST_VERSION" != "$TAG_VERSION" ]; then
+            echo "Error: tag $GITHUB_REF_NAME does not match public/manifest.json version $MANIFEST_VERSION"
+            exit 1
+          fi
+          echo "VERSION=$MANIFEST_VERSION" >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run full deterministic pipeline (lint + typecheck + build + check:ui)
+        run: npm run check
+
+      - name: Package .xpi (forward-slash zip entries)
+        run: |
+          mkdir -p release
+          (cd dist && zip -r "../release/pdd-extension-${VERSION}.xpi" .)
+
+      - name: Create GitHub Release and attach .xpi
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: release/pdd-extension-${{ env.VERSION }}.xpi

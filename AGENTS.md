@@ -39,6 +39,7 @@
   }
   $zip.Dispose(); $fs.Dispose()
   ```
+- **Automated GitHub Releases (do NOT commit `.xpi` files):** `dist/`, `release/`, and `*.xpi` stay gitignored. To publish a new release, bump `version` in `public/manifest.json` (and `package.json`), commit & push to `main`, then push a matching `v*` tag (e.g., `git tag v1.0.5; git push origin v1.0.5`). `.github/workflows/release.yml` verifies tag/manifest parity, runs `npm run check`, zips `dist/` with forward-slash entries, and attaches `pdd-extension-<version>.xpi` to a GitHub Release.
 - **Installing / Publishing:**
   - *Local Zen Browser (unsigned):* Set `xpinstall.signatures.required` to `false` in `about:config`, then install via `about:addons` → gear icon → **Install Add-on From File...**.
   - *Signed unlisted (AMO):* Rename the `.xpi` to `.zip`, upload to Mozilla Add-ons Developer Hub as **On your own**, and install the returned signed `.xpi`. Bump `version` in `public/manifest.json` (and `package.json`) for each new release.
