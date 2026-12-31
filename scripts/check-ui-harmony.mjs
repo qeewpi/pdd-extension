@@ -395,6 +395,154 @@ function analyzeGeometry() {
     }
   }
 
+  // 8. Full-Width Alert Banner Alignment
+  // Alerts inside content areas (excluding floating toast notifications) should
+  // span their parent's inner content width instead of shrinking beside metadata.
+  const alerts = Array.from(document.querySelectorAll('[role="alert"]')).filter(
+    (el) => {
+      if (!isVisible(el)) return false;
+      if (el.closest(".mantine-Notifications-root, .mantine-Notification-root")) {
+        return false;
+      }
+      return true;
+    }
+  );
+  for (const alertEl of alerts) {
+    const parent = alertEl.parentElement;
+    if (!parent) continue;
+    const pStyle = window.getComputedStyle(parent);
+    const padX =
+      (parseFloat(pStyle.paddingLeft) || 0) +
+      (parseFloat(pStyle.paddingRight) || 0);
+    const parentInnerW = parent.getBoundingClientRect().width - padX;
+    const alertW = alertEl.getBoundingClientRect().width;
+    if (parentInnerW > 120 && alertW + 4 < parentInnerW) {
+      errors.push({
+        rule: "alert-full-width",
+        message: `Alert ${describeEl(alertEl)} (${Math.round(alertW)}px) does not span its container width (${Math.round(parentInnerW)}px). Stack alerts full-width with uniform padding and alignment.`,
+      });
+    }
+  }
+
+  // 9. Law of Proximity & Vertical Spacing Hierarchy (Generic across repeating items)
+  // For any container holding >= 2 visible sibling items that each have a title
+  // and subtext (e.g. Timeline items, list rows, stacked cards), the intra-item
+  // vertical gap (title -> subtext) must be strictly smaller than the inter-item
+  // vertical gap (item -> next item).
+  const checkProximity = (container, items) => {
+    const visible = items.filter(isVisible);
+    if (visible.length < 2) return;
+
+    const first = visible[0];
+    const second = visible[1];
+    const r1 = first.getBoundingClientRect();
+    const r2 = second.getBoundingClientRect();
+    // Only check vertically stacked siblings
+    if (r2.top < r1.bottom - 2) return;
+
+    const interGap = r2.top - r1.bottom;
+    // Flag excessively loose vertical gaps inside compact containers
+    if (interGap > 24 && container.closest(".mantine-Timeline-root, .mantine-Collapse-root, [role='dialog']")) {
+      warnings.push({
+        rule: "proximity-hierarchy",
+        message: `Loose inter-item spacing (${Math.round(interGap)}px) inside ${describeEl(container)}. Keep drawer/timeline item gaps compact (<= 16px).`,
+      });
+    }
+
+    const titleEl = first.querySelector(
+      ".mantine-Timeline-itemTitle, h1, h2, h3, h4, h5, h6, [data-title]"
+    );
+    const bodyEl = first.querySelector(
+      ".mantine-Timeline-itemContent, [data-subtitle], p"
+    );
+    if (!titleEl || !bodyEl || !isVisible(titleEl) || !isVisible(bodyEl)) return;
+
+    const tr = titleEl.getBoundingClientRect();
+    const br = bodyEl.getBoundingClientRect();
+    if (br.top < tr.bottom - 1) return;
+    const intraGap = br.top - tr.bottom;
+
+    if (intraGap >= interGap && interGap > 0) {
+      errors.push({
+        rule: "proximity-hierarchy",
+        message: `Intra-item gap (${Math.round(intraGap)}px) >= inter-item gap (${Math.round(interGap)}px) inside ${describeEl(container)}. Related title/subtext must sit tighter than separate sibling items.`,
+      });
+    } else if (intraGap > 6) {
+      warnings.push({
+        rule: "proximity-hierarchy",
+        message: `Title-to-subtext gap (${Math.round(intraGap)}px) inside ${describeEl(first)} is loose (recommended <= 4px for clear grouping).`,
+      });
+    }
+  };
+
+  for (const tl of document.querySelectorAll(".mantine-Timeline-root")) {
+    if (!isVisible(tl)) continue;
+    checkProximity(tl, Array.from(tl.querySelectorAll(":scope > .mantine-Timeline-item")));
+  }
+
+  // 10. No Dangling Separator Characters (Generic text hygiene)
+  // Flags visible text elements that begin or end with an orphan separator
+  // like "· In Transit", "• Item", or "Label |" caused by conditional concat.
+  const danglingSepRe = /^(?:[·•|—/]\s+|\s*[·•|—/]\s*$)/;
+  const textWalker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  let tNode;
+  while ((tNode = textWalker.nextNode())) {
+    const raw = tNode.nodeValue || "";
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.length === 1) continue;
+    if (!danglingSepRe.test(trimmed)) continue;
+    const el = tNode.parentElement;
+    if (!el || !isVisible(el)) continue;
+    if (el.closest("svg, script, style, code, pre")) continue;
+    // Skip if element has visible sibling nodes on the same inline line (e.g. a real divider dot between two spans)
+    if (tNode.previousSibling && tNode.previousSibling.textContent?.trim()) continue;
+    if (tNode.nextSibling && tNode.nextSibling.textContent?.trim() && /^[·•|—/]\s*$/.test(trimmed)) continue;
+    errors.push({
+      rule: "no-dangling-separator",
+      message: `Text "${trimmed.slice(0, 40)}" inside ${describeEl(el)} has a dangling separator. Join optional parts with .filter(Boolean).join(" · ").`,
+    });
+  }
+
+  // 13. Clipped Interactive Controls (General)
+  // Any visible interactive control extending past an ancestor with overflow hidden/clip
+  // indicates flex squeeze or missing flex-shrink: 0 / stacking (e.g. toast action buttons).
+  const interactiveAll = Array.from(
+    document.querySelectorAll('button, a[href], input:not([type="hidden"]), select')
+  ).filter((el) => {
+    if (!isVisible(el)) return false;
+    if (el.closest(".mantine-Switch-root")) return false;
+    return true;
+  });
+  for (const el of interactiveAll) {
+    const r = el.getBoundingClientRect();
+    let parent = el.parentElement;
+    let scrollableX = false;
+    let scrollableY = false;
+    while (parent && parent !== document.body && parent !== document.documentElement) {
+      const ps = window.getComputedStyle(parent);
+      if (ps.overflowX === "auto" || ps.overflowX === "scroll") scrollableX = true;
+      if (ps.overflowY === "auto" || ps.overflowY === "scroll") scrollableY = true;
+      const clipsX =
+        !scrollableX && (ps.overflowX === "hidden" || ps.overflowX === "clip");
+      const clipsY =
+        !scrollableY && (ps.overflowY === "hidden" || ps.overflowY === "clip");
+      if (clipsX || clipsY) {
+        const pr = parent.getBoundingClientRect();
+        const overRight = clipsX ? r.right - pr.right : 0;
+        const overLeft = clipsX ? pr.left - r.left : 0;
+        const overBottom = clipsY ? r.bottom - pr.bottom : 0;
+        if (overRight > 2 || overLeft > 2 || overBottom > 2) {
+          errors.push({
+            rule: "no-clipped-interactive",
+            message: `${describeEl(el)} is clipped by ${Math.round(Math.max(overRight, overLeft, overBottom))}px inside ${describeEl(parent)} (overflow: ${ps.overflowX}/${ps.overflowY}). Add flexShrink: 0, minWidth: 0 on sibling text, or stack the layout.`,
+          });
+          break;
+        }
+      }
+      parent = parent.parentElement;
+    }
+  }
+
   return { errors, warnings };
 }
 
@@ -734,6 +882,35 @@ async function run() {
           });
         });
 
+        // 4. Expand any collapsed in-place disclosure/drawer buttons (up to 3, excluding menus/popovers)
+        //    so hidden alerts, metadata rows, and timelines are also audited for geometry.
+        const collapsedToggles = page.locator(
+          'button[aria-expanded="false"]:not([aria-haspopup]):visible'
+        );
+        const toggleCount = Math.min(await collapsedToggles.count(), 3);
+        const expandedGeo = { errors: [], warnings: [] };
+        if (toggleCount > 0) {
+          for (let i = 0; i < toggleCount; i++) {
+            await collapsedToggles.nth(i).click().catch(() => {});
+          }
+          await page.waitForTimeout(250);
+          const afterExpand = await page.evaluate(analyzeGeometry);
+          const seenErr = new Set(geo.errors.map((e) => `${e.rule}:${e.message}`));
+          const seenWarn = new Set(
+            geo.warnings.map((w) => `${w.rule}:${w.message}`)
+          );
+          for (const e of afterExpand.errors) {
+            if (!seenErr.has(`${e.rule}:${e.message}`)) {
+              expandedGeo.errors.push(e);
+            }
+          }
+          for (const w of afterExpand.warnings) {
+            if (!seenWarn.has(`${w.rule}:${w.message}`)) {
+              expandedGeo.warnings.push(w);
+            }
+          }
+        }
+
         const axeErrors = [];
         const axeWarnings = [];
         for (const v of axeResults.violations) {
@@ -757,11 +934,16 @@ async function run() {
 
         const errors = [
           ...geo.errors,
+          ...expandedGeo.errors,
           ...tooltipErrors,
           ...resizeErrors,
           ...axeErrors,
         ];
-        const warnings = [...geo.warnings, ...axeWarnings];
+        const warnings = [
+          ...geo.warnings,
+          ...expandedGeo.warnings,
+          ...axeWarnings,
+        ];
         totalErrors += errors.length;
         totalWarnings += warnings.length;
 

@@ -25,6 +25,11 @@
    - Keep button labels concise (e.g., **`Search Ctrl+K`** and **`Scrape`** rather than wordy phrases like `Quick Jump` or `Scrape Active Tab`).
    - Use clear user-facing terminology (**`Products`** instead of technical terms like `Groups`).
    - **Async Button & Toast Progress:** Never replace a labeled `<Button>`'s label/icon with Mantine's centered `loading` spinner, change its label text (`"Scan Orders"` → `"Scanning..."`), or swap it out for a different button (`Cancel`). Keep the button `disabled` + `aria-busy="true"` at the same width, spin only refresh/sync icons in place (`.pdd-icon-spin`, respects `prefers-reduced-motion`), and route multi-step progress plus `Cancel` into a single live-updating toast notification (`notifications.show` / `notifications.update`).
+   - **Notifications, Alerts & Action Hierarchy:**
+     - **Icon alignment:** Vertically center status icons/close buttons only on single-line rows; **top-align** (`alignItems: "flex-start"`) on multi-line messages or whenever a `title` / action row is present.
+     - **Action button color:** Never let a tinted button inside a notification/alert silently inherit `primaryColor` (`red`) — enforced by `ui-harmony/explicit-notification-action-color`. Use a neutral high-contrast filled button (`bg="var(--mantine-color-text)"`, `c="var(--mantine-color-body)"`) for a toast's single primary recovery action, or `variant="default"` for secondary actions (e.g., `Cancel`).
+     - **Non-repetitive copy:** Avoid repeating the same verb/noun across title, body, and CTA (e.g., prefer `"Pinduoduo orders tab isn't open"` + `"Click Scan Orders again once the page loads."` + `"Go to PDD Orders ↗"` instead of repeating `"Open"`).
+     - **Prevent flex clipping:** Never put unconstrained text beside a button inside `wrap="nowrap"` inside an `overflow: hidden` container without `flex: 1; minWidth: 0` on text and `flexShrink: 0` on the button; prefer stacked `<Stack gap="xs">` for multi-line messages with actions (verified by `no-clipped-interactive` in `npm run check:ui`).
    - **Toggleable Filter Pills:** Use native Mantine **`<Chip>`** (not `<Button>` with `aria-pressed` + `radius="xl"` / `compact-*`) for selectable/toggleable status and facet filter pills (enforced by `ui-harmony/prefer-chip-for-toggle-pills`).
 3. **Data Tables:**
    - Use native column header sorting rather than duplicating separate sort buttons in the toolbar.
@@ -33,8 +38,11 @@
 4. **Empty States:**
    - Start unscraped features empty (with an optional **`Load Sample Data`** action) rather than auto-loading fake data.
    - Keep decorative background patterns contained (`overflow: hidden`) so they never bleed behind headers or tab bars.
-5. **Visual UI Proposals & Preview Discipline:**
-   - Always present visual UI proposals as a **1:1 HTML preview** using the app's exact theme tokens, typography, spacing, and full surrounding context (including Light/Dark toggle and interactive states) — never ASCII/text mockups.
+5. **Visual UI Proposals & Preview Discipline (True 1:1 Mockups):**
+   - Always present visual UI proposals as a **1:1 HTML preview** (never generic wireframes or ASCII/text mockups):
+     - **Read the real app chrome first:** Inspect the active entrypoint (`src/entries/dashboard.tsx` / `sidebar.tsx`), `src/theme.ts`, and target component JSX before building the preview so sticky headers, tabs, status strips, KPI grids, sectioned sidebars, filter chips, badges, table columns, and copy match the live app verbatim.
+     - **Match exact density & surface tokens:** Use Geist / Geist Mono, the app's exact `4px` spacing rhythm, compact row/badge density, and the true zinc Light/Dark surface hierarchy (**Dark default:** `#09090b` canvas, `#131316` surface, `#1e1e23` hover, `#27272e` border; **Light:** `#f7f7f9` canvas, `#ffffff` surface, `#f2f2f4` hover, `#e4e4e9` border) with a working Light/Dark toggle.
+     - **Keep context intact:** Render the full surrounding surface plus a subtle toggleable highlight (e.g. `Highlight New`) so proposed additions are easy to spot without distorting proportions.
    - **Preview feedback ≠ approval to implement:** Tweaking a preview updates the HTML preview **only**.
    - **Always ask before applying changes** to `src/`, `public/`, or running a production build whenever there is any ambiguity between preview vs. production.
 
@@ -54,12 +62,18 @@ Mechanical UI/UX hygiene, symmetry, alignment, and WCAG AA contrast are enforced
     - `ui-harmony/no-single-item-menu` — reject `<Menu.Dropdown>` containing only one static `<Menu.Item>`.
     - `ui-harmony/typography-hierarchy` — use `<Title order={1..6}>` instead of raw `<h1>`–`<h6>` and keep inline `fontSize` on the type ramp.
     - `ui-harmony/prefer-chip-for-toggle-pills` — use native Mantine `<Chip>` instead of styling `<Button>` with `aria-pressed` and pill sizing/radius.
+    - `ui-harmony/no-alert-in-group` — render `<Alert>` banners as full-width stacked blocks instead of partial-width siblings inside a horizontal `<Group>`.
+    - `ui-harmony/explicit-notification-action-color` — require explicit `color`/`bg` (or neutral `variant="default"` / high-contrast fill) on tinted `<Button>` actions inside notifications/alerts so they never silently inherit theme `primaryColor`.
   - Plus `eslint-plugin-react-hooks` (prevents hook-order `#310`) and `eslint-plugin-jsx-a11y`.
 - **Layer 2 — Rendered Geometry, Contrast & Tooltip Behavior (`npm run check:ui`):**
   - Playwright + `axe-core` suite in [scripts/check-ui-harmony.mjs](../scripts/check-ui-harmony.mjs) sweeps Dashboard (`1280×900`) and Sidebar (`400×800`) in both Light & Dark modes:
     - Static CSS check rejecting tooltip rules triggered solely by `:hover` without `:focus` / `:focus-visible`
     - Zero horizontal viewport overflow
     - Same-row interactive control height symmetry (`<= 2px`)
+    - Full-width `[role="alert"]` banner alignment (in-flow alerts span container width; excludes toast portals) and expanded-drawer geometry checks
+    - Law of Proximity (`proximity-hierarchy`): intra-item title→subtext gap must stay strictly tighter than inter-item gap (recommended `<= 4px` inside items, `<= 16px` between drawer/timeline items)
+    - No dangling separators (`no-dangling-separator`): rendered text must not start/end with orphaned `·`, `•`, `|`, `—`, or `/` (join optional metadata parts with `.filter(Boolean).join(" · ")`)
+    - No clipped interactive controls (`no-clipped-interactive`): visible buttons, links, inputs, and selects must not extend outside any `overflow: hidden`/`clip` ancestor (e.g., toasts, cards, toolbars)
     - Table `<th>`-to-`<td>` vertical column edge alignment (`<= 2px`)
     - Zero unintended interactive element overlap
     - Hit-target (`>= 20px`) & icon proportion sanity

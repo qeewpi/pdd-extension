@@ -66,6 +66,8 @@ export default [
       "ui-harmony/typography-hierarchy": "error",
       "ui-harmony/no-loading-spinner-button": "error",
       "ui-harmony/prefer-chip-for-toggle-pills": "error",
+      "ui-harmony/no-alert-in-group": "error",
+      "ui-harmony/explicit-notification-action-color": "error",
     },
   },
   {

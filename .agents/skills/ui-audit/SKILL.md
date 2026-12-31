@@ -67,6 +67,12 @@ Inspect every surface and component against these 8 criteria:
    - Flag custom buttons/inputs/badges/tables that duplicate `src/components/base/*` or `src/components/application/*`.
    - Flag unintended default collapse/expand state mismatches if specified by the user or surface guidelines.
 
+9. **Notifications, Alerts & Actionable Status Surfaces**
+   - **Icon alignment:** Top-align status icons and close buttons (`alignItems: "flex-start"`) on multi-line messages or whenever a `title` / action row is present; center-align only on single-line rows.
+   - **Semantic action color:** Never let a tinted action button inside a notification/alert silently inherit `primaryColor` (`red`). Use neutral high-contrast fill for a single primary recovery action, or `variant="default"` for secondary actions (`Cancel`).
+   - **Non-repetitive copy:** Do not repeat the same verb/noun across title, body, and button label.
+   - **No clipped actions:** Stack multi-line instructions above actions (`<Stack gap="xs">`); for single-line inline layouts, require `flex: 1; minWidth: 0` on text and `flexShrink: 0` on buttons.
+
 ## 3. Required Output Format
 
 Always present findings using this structure before any fix is proposed or started:

@@ -2,7 +2,10 @@
 
 ## 1. Design System (Single Source of Truth)
 - **Deterministic pipeline owns mechanics; [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) owns UX & taste:** Rely on `npm run check` for tokens, scale, symmetry, and a11y; follow `docs/DESIGN_SYSTEM.md` for UX patterns, terminology, empty states, and preview/approval rules.
-- **Self-Improving Deterministic Pipeline:** Whenever the user points out a UI issue, visual/symmetry mistake, or design convention to remember and avoid repeating, **proactively offer to encode it into the deterministic pipeline** (Layer 1 ESLint in `eslint-rules/ui-harmony.mjs` for static code/token/a11y rules, or Layer 2 Playwright in `scripts/check-ui-harmony.mjs` for rendered geometry/symmetry/contrast checks) — and update `docs/DESIGN_SYSTEM.md` for any rule that is subjective or needs documentation. Do not duplicate UI principles in `AGENTS.md`.
+- **Self-Improving Deterministic Pipeline (Specific + Generalized):** Whenever the user points out a UI issue, visual/symmetry mistake, or design convention to remember, **proactively offer to encode it into the deterministic pipeline** — specific enough to prevent that exact correction from recurring, **and generalized to the underlying design principle** so it protects all future components/features (not just the one component being edited, e.g., spacing/proximity hierarchy across any list or drawer rather than only tracking line items):
+  - **Layer 1 ESLint (`eslint-rules/ui-harmony.mjs`)** for static code, token, prop, and a11y rules.
+  - **Layer 2 Playwright (`scripts/check-ui-harmony.mjs`)** for rendered geometry, clipping, symmetry, alignment, and contrast checks.
+  - **`docs/DESIGN_SYSTEM.md` & `.agents/skills/ui-audit/SKILL.md`** for subjective taste, copy, and UX conventions. Do not duplicate UI principles in `AGENTS.md`.
 
 ## 2. Preview & Approval Rule
 - **Always use a 1:1 HTML preview** (with Light/Dark mode toggle and full surrounding context — never ASCII/text mockups) for UI previews, and **always ask before applying changes** to `src/`, `public/`, or running a production build. See Section 2 of [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md#2-ux--product-conventions).

@@ -826,6 +826,120 @@ export const uiHarmonyPlugin = {
         };
       },
     },
+    /**
+     * 9. Keep <Alert> banners full-width instead of side-by-side inside a horizontal <Group>.
+     */
+    "no-alert-in-group": {
+      meta: {
+        type: "problem",
+        docs: {
+          description:
+            "Render <Alert> banners as full-width stacked blocks rather than partial-width siblings inside a horizontal <Group>.",
+        },
+        schema: [],
+      },
+      create(context) {
+        function isInsideGroup(node) {
+          let cur = node.parent;
+          while (cur) {
+            if (cur.type === "JSXElement") {
+              const parentName = getJsxName(cur.openingElement.name);
+              if (parentName === "Group") return true;
+              if (
+                parentName &&
+                parentName !== "React.Fragment" &&
+                parentName !== "Fragment"
+              ) {
+                return false;
+              }
+            }
+            cur = cur.parent;
+          }
+          return false;
+        }
+
+        return {
+          JSXOpeningElement(node) {
+            if (getJsxName(node.name) !== "Alert") return;
+            if (isInsideGroup(node.parent)) {
+              context.report({
+                node,
+                message:
+                  "Do not place <Alert> inside a horizontal <Group> — it shrinks to fit content and misaligns against sibling rows. Render <Alert> directly inside a <Stack> or block container so it spans full width with uniform padding and alignment.",
+              });
+            }
+          },
+        };
+      },
+    },
+    /**
+     * 10. Prevent status/notification action buttons from silently inheriting primaryColor.
+     */
+    "explicit-notification-action-color": {
+      meta: {
+        type: "problem",
+        docs: {
+          description:
+            "Require an explicit color/bg (or neutral variant='default') on tinted <Button> actions inside notifications so they do not silently inherit theme primaryColor (e.g., red inside a warning toast).",
+        },
+        schema: [],
+      },
+      create(context) {
+        function isInsideNotificationContext(node) {
+          let cur = node.parent;
+          while (cur) {
+            if (
+              cur.type === "CallExpression" &&
+              cur.callee?.type === "MemberExpression" &&
+              cur.callee.object?.type === "Identifier" &&
+              cur.callee.object.name === "notifications"
+            ) {
+              return true;
+            }
+            if (
+              cur.type === "FunctionDeclaration" &&
+              cur.id?.name &&
+              /toast|notification/i.test(cur.id.name)
+            ) {
+              return true;
+            }
+            if (cur.type === "JSXElement") {
+              const name = getJsxName(cur.openingElement.name);
+              if (name === "Notification" || name === "Alert") return true;
+            }
+            cur = cur.parent;
+          }
+          return false;
+        }
+
+        return {
+          JSXOpeningElement(node) {
+            if (getJsxName(node.name) !== "Button") return;
+            if (!isInsideNotificationContext(node)) return;
+
+            const variantAttr = node.attributes.find(
+              (a) =>
+                a.type === "JSXAttribute" &&
+                a.name.type === "JSXIdentifier" &&
+                a.name.name === "variant"
+            );
+            const variantVal = getStringValue(variantAttr?.value);
+            if (variantVal !== "light" && variantVal !== "subtle") return;
+
+            const hasExplicitColor = hasAttribute(node, ["color", "bg"]);
+            if (!hasExplicitColor) {
+              context.report({
+                node,
+                message:
+                  'Status/notification <Button variant="' +
+                  variantVal +
+                  '"> must specify an explicit `color`/`bg` (or use `variant="default"` / neutral high-contrast fill) so it does not silently inherit theme primaryColor inside a different-colored status surface.',
+              });
+            }
+          },
+        };
+      },
+    },
   },
 };
 
