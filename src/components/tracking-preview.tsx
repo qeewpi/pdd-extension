@@ -18,7 +18,11 @@ import {
   ChevronUp,
 } from "@untitledui/icons";
 import { CopyChip } from "@/components/copy-chip";
-import { formatTraceStatusTag, formatTraceTime } from "@/lib/tracking";
+import {
+  formatTraceStatusTag,
+  formatTraceTime,
+  isTrackingDelayed,
+} from "@/lib/tracking";
 import type { PddTrackingSnapshot } from "@/types/pdd-order";
 
 export interface LatestTrackingBarProps {
@@ -39,6 +43,7 @@ export function LatestTrackingBar({
 }: LatestTrackingBarProps) {
   const latest = snapshot.traces[0];
   if (!latest) return null;
+  const isDelayed = isTrackingDelayed(snapshot);
 
   return (
     <Box
@@ -73,7 +78,7 @@ export function LatestTrackingBar({
           </Group>
 
           <Group gap="sm" wrap="nowrap" style={{ flexShrink: 0 }}>
-            {snapshot.updateTimeout && (
+            {isDelayed && (
               <Badge variant="light" size="sm" color="yellow">
                 Delayed
               </Badge>
@@ -109,6 +114,7 @@ export function TrackingTimelineDrawer({
 }) {
   const [showAll, setShowAll] = React.useState(false);
   const traces = snapshot.traces;
+  const isDelayed = isTrackingDelayed(snapshot);
   const visibleTraces = showAll
     ? traces
     : traces.slice(0, DEFAULT_VISIBLE_TRACES);
@@ -121,53 +127,66 @@ export function TrackingTimelineDrawer({
       py="sm"
       style={{ borderTop: "1px solid var(--mantine-color-default-border)" }}
     >
-      {(snapshot.updateTimeout || snapshot.domesticTrackingNumber) && (
-        <Group justify="space-between" gap="xs" wrap="wrap">
-          {snapshot.updateTimeout && (
-            <Alert
-              color="yellow"
-              variant="light"
-              p="xs"
-              icon={<AlertTriangle size={14} />}
-            >
-              <Text size="xs" fw={500}>
-                Carrier update delayed
-                {traces[0]?.time
-                  ? ` · Last event ${formatTraceTime(traces[0].time, "short")}`
-                  : ""}
-              </Text>
-            </Alert>
-          )}
+      {isDelayed && (
+        <Alert
+          color="yellow"
+          variant="light"
+          py="xs"
+          px="sm"
+          icon={<AlertTriangle size={14} />}
+        >
+          <Text size="xs" fw={500}>
+            Carrier update delayed
+            {traces[0]?.time
+              ? ` · Last event ${formatTraceTime(traces[0].time, "short")}`
+              : ""}
+          </Text>
+        </Alert>
+      )}
 
-          {snapshot.domesticTrackingNumber && (
-            <Group gap={6} wrap="wrap">
-              <Text size="xs" c="dimmed">
-                First-mile
-              </Text>
-              <CopyChip
-                value={snapshot.domesticTrackingNumber}
-                label="domestic tracking number"
-              />
-              <ArrowRight size={14} />
-              <Text size="xs" fw={500}>
-                {snapshot.carrierName}
-              </Text>
-            </Group>
-          )}
+      {snapshot.domesticTrackingNumber && (
+        <Group gap={6} wrap="wrap">
+          <Text size="xs" c="dimmed">
+            First-mile
+          </Text>
+          <CopyChip
+            value={snapshot.domesticTrackingNumber}
+            label="domestic tracking number"
+          />
+          <ArrowRight size={14} />
+          <Text size="xs" fw={500}>
+            {snapshot.carrierName}
+          </Text>
         </Group>
       )}
 
-      <Timeline active={0} bulletSize={10} lineWidth={1.5} color="green">
+      <Timeline
+        active={0}
+        bulletSize={10}
+        lineWidth={1.5}
+        color="green"
+        styles={{
+          item: { marginTop: "var(--mantine-spacing-xs)", paddingBottom: 0 },
+          itemTitle: { marginBottom: 2 },
+        }}
+      >
         {visibleTraces.map((trace, idx) => {
           const isLatest = idx === 0;
           const statusLabel = formatTraceStatusTag(
             trace.status,
             trace.statusTag
           );
+          const subtitle = [
+            trace.secondaryText,
+            !compact ? statusLabel : null,
+          ]
+            .filter(Boolean)
+            .join(" · ");
 
           return (
             <Timeline.Item
               key={`${trace.timeStamp}-${idx}`}
+              style={idx === 0 ? { marginTop: 0 } : undefined}
               title={
                 <Group justify="space-between" gap="xs" wrap="nowrap">
                   <Text
@@ -190,10 +209,9 @@ export function TrackingTimelineDrawer({
                 </Group>
               }
             >
-              {(trace.secondaryText || (!compact && statusLabel)) && (
+              {subtitle && (
                 <Text size="xs" c="dimmed" lineClamp={1}>
-                  {trace.secondaryText}
-                  {!compact && statusLabel ? ` · ${statusLabel}` : ""}
+                  {subtitle}
                 </Text>
               )}
             </Timeline.Item>

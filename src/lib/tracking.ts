@@ -208,6 +208,19 @@ export function getDaysSinceWarehouseDispatch(
 }
 
 /**
+ * Returns true when the carrier flagged a tracking update delay AND the parcel
+ * has already been dispatched from the warehouse (since delay counting starts
+ * on the day of dispatch).
+ */
+export function isTrackingDelayed(
+  snapshot: PddTrackingSnapshot | null | undefined,
+  nowMs: number = Date.now()
+): boolean {
+  if (!snapshot?.updateTimeout) return false;
+  return getDaysSinceWarehouseDispatch(snapshot.traces, nowMs) !== null;
+}
+
+/**
  * Returns the latest tracking event timestamp in unix seconds, or 0 if none.
  */
 export function getLatestTraceTimestamp(

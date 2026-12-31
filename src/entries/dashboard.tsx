@@ -8,12 +8,13 @@ import {
   Divider,
   Group,
   MantineProvider,
+  Stack,
   Tabs,
   Text,
   ThemeIcon,
 } from "@mantine/core";
 import { Notifications, notifications } from "@mantine/notifications";
-import { AlertCircle, Check, RefreshCw01 } from "@untitledui/icons";
+import { AlertCircle, ArrowUpRight, Check, RefreshCw01 } from "@untitledui/icons";
 import { CurrencySettingsMenu } from "@/components/currency-settings-menu";
 import { IconButton } from "@/components/icon-button";
 import { PriceCompareView } from "@/components/price-compare/price-compare-view";
@@ -28,7 +29,7 @@ import "@fontsource-variable/geist-mono";
 import "@mantine/core/styles.css";
 import "@mantine/notifications/styles.css";
 import "@/styles/motion.css";
-import { mantineTheme } from "@/theme";
+import { mantineCssVariablesResolver, mantineTheme } from "@/theme";
 
 function getStatusToastProps(
   message: string,
@@ -37,12 +38,15 @@ function getStatusToastProps(
 ) {
   const lower = message.toLowerCase();
   const needsPddTab =
+    lower.includes("pinduoduo orders tab isn't open") ||
     lower.includes("no pinduoduo orders tab") ||
     lower.includes("open your pinduoduo orders page") ||
     lower.includes("couldn't reach the pdd") ||
     lower.includes("reload the pdd") ||
     lower.includes("no pdd tab") ||
     lower.includes("open mobile.pinduoduo.com");
+  const isUnreachablePdd =
+    lower.includes("couldn't reach") || lower.includes("reload");
   const isError =
     lower.includes("no orders found") ||
     lower.includes("could not read") ||
@@ -69,6 +73,12 @@ function getStatusToastProps(
     );
   const autoClose = needsPddTab ? 8000 : isError ? 6000 : 4000;
 
+  const bodyText = needsPddTab
+    ? isUnreachablePdd
+      ? message
+      : "Click Scan Orders again once the page loads."
+    : message;
+
   const textNode = (
     <Text size="sm" style={{ fontVariantNumeric: "tabular-nums" }}>
       {prefix && (
@@ -76,7 +86,7 @@ function getStatusToastProps(
           {prefix}
         </Text>
       )}
-      {message}
+      {bodyText}
     </Text>
   );
 
@@ -85,23 +95,36 @@ function getStatusToastProps(
     icon,
     autoClose,
     withCloseButton: true,
-    message: needsPddTab ? (
-      <Group justify="space-between" gap="xs" wrap="nowrap">
-        {textNode}
-        <Button
-          size="compact-xs"
-          variant="light"
-          onClick={() => {
-            void openPddOrdersPage();
-            notifications.hide(toastId);
-          }}
-        >
-          Open PDD
-        </Button>
-      </Group>
-    ) : (
-      textNode
-    ),
+    styles: {
+      root: { alignItems: "flex-start" },
+      closeButton: { marginTop: 0 },
+    },
+    ...(needsPddTab
+      ? {
+          title: isUnreachablePdd
+            ? "Couldn't reach Pinduoduo tab"
+            : "Pinduoduo orders tab isn't open",
+          message: (
+            <Stack gap="xs" align="flex-start">
+              {textNode}
+              <Button
+                size="compact-xs"
+                variant="filled"
+                bg="var(--mantine-color-text)"
+                c="var(--mantine-color-body)"
+                rightSection={<ArrowUpRight size={12} />}
+                style={{ flexShrink: 0 }}
+                onClick={() => {
+                  void openPddOrdersPage();
+                  notifications.hide(toastId);
+                }}
+              >
+                Go to PDD Orders
+              </Button>
+            </Stack>
+          ),
+        }
+      : { title: undefined, message: textNode }),
   };
 }
 
@@ -172,23 +195,23 @@ function DashboardApp() {
 
   const showOrUpdateProgressToast = React.useCallback(
     (message: React.ReactNode) => {
+      const payload = {
+        id: "scan-progress",
+        title: undefined,
+        loading: true,
+        autoClose: false as const,
+        withCloseButton: false,
+        styles: {
+          root: { alignItems: "flex-start" },
+          closeButton: { marginTop: 0 },
+        },
+        message,
+      };
       if (progressToastActiveRef.current) {
-        notifications.update({
-          id: "scan-progress",
-          loading: true,
-          autoClose: false,
-          withCloseButton: false,
-          message,
-        });
+        notifications.update(payload);
       } else {
         progressToastActiveRef.current = true;
-        notifications.show({
-          id: "scan-progress",
-          loading: true,
-          autoClose: false,
-          withCloseButton: false,
-          message,
-        });
+        notifications.show(payload);
       }
     },
     []
@@ -221,7 +244,10 @@ function DashboardApp() {
 
       showOrUpdateProgressToast(
         <Group justify="space-between" gap="sm" wrap="nowrap">
-          <Text size="sm" style={{ fontVariantNumeric: "tabular-nums" }}>
+          <Text
+            size="sm"
+            style={{ fontVariantNumeric: "tabular-nums", flex: 1, minWidth: 0 }}
+          >
             {hasOrders && (
               <Text span fw={600} c="var(--mantine-color-text)">
                 {prefix}
@@ -233,6 +259,7 @@ function DashboardApp() {
             <Button
               size="compact-xs"
               variant="default"
+              style={{ flexShrink: 0 }}
               onClick={cancelTraceSync}
             >
               Cancel
@@ -298,6 +325,7 @@ function DashboardApp() {
   return (
     <MantineProvider
       theme={mantineTheme}
+      cssVariablesResolver={mantineCssVariablesResolver}
       forceColorScheme={dark ? "dark" : "light"}
     >
       <Notifications position="bottom-right" />

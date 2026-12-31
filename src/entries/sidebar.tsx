@@ -12,7 +12,7 @@ import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import "@mantine/core/styles.css";
 import "@/styles/motion.css";
-import { mantineTheme } from "@/theme";
+import { mantineCssVariablesResolver, mantineTheme } from "@/theme";
 
 function SidebarApp() {
   const { settings, setCurrency, setRateMode } = useCurrencySettings();
@@ -62,7 +62,11 @@ function SidebarApp() {
 
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <MantineProvider theme={mantineTheme} defaultColorScheme="auto">
+    <MantineProvider
+      theme={mantineTheme}
+      cssVariablesResolver={mantineCssVariablesResolver}
+      defaultColorScheme="auto"
+    >
       <SidebarApp />
     </MantineProvider>
   </React.StrictMode>

@@ -1,4 +1,10 @@
-import { Anchor, Tooltip, createTheme } from "@mantine/core";
+import {
+  Anchor,
+  Paper,
+  Tooltip,
+  createTheme,
+  type CSSVariablesResolver,
+} from "@mantine/core";
 
 /**
  * Minimal native Mantine theme — High-Contrast Monochrome Red + Geist Variable.
@@ -65,6 +71,13 @@ export const mantineTheme = createTheme({
         underline: "hover",
       },
     }),
+    Paper: Paper.extend({
+      styles: {
+        root: {
+          backgroundColor: "var(--mantine-color-default)",
+        },
+      },
+    }),
     // WCAG 2.2 SC 1.4.13 defaults: focus-visible + hover trigger, hoverable popup.
     Tooltip: Tooltip.extend({
       defaultProps: {
@@ -72,5 +85,29 @@ export const mantineTheme = createTheme({
         interactive: true,
       },
     }),
+  },
+});
+
+/**
+ * Aligns Mantine semantic surface, hover, border, and text tokens to the
+ * crisp high-contrast zinc hierarchy verified in the 1:1 preview.
+ */
+export const mantineCssVariablesResolver: CSSVariablesResolver = () => ({
+  variables: {},
+  light: {
+    "--mantine-color-body": "#f7f7f9",
+    "--mantine-color-default": "#ffffff",
+    "--mantine-color-default-hover": "#f2f2f4",
+    "--mantine-color-default-border": "#e4e4e9",
+    "--mantine-color-text": "#09090b",
+    "--mantine-color-dimmed": "#52525b",
+  },
+  dark: {
+    "--mantine-color-body": "#09090b",
+    "--mantine-color-default": "#131316",
+    "--mantine-color-default-hover": "#1e1e23",
+    "--mantine-color-default-border": "#27272e",
+    "--mantine-color-text": "#fafafa",
+    "--mantine-color-dimmed": "#8b8b96",
   },
 });

@@ -52,7 +52,7 @@ import {
   type RateMode,
 } from "@/lib/currency";
 import { usePriceCompare } from "@/lib/price-compare-storage";
-import { formatTraceTime } from "@/lib/tracking";
+import { formatTraceTime, isTrackingDelayed } from "@/lib/tracking";
 import { groupOrdersByTracking, type PddOrder } from "@/types/pdd-order";
 
 export interface SidebarPreviewProps {
@@ -623,7 +623,7 @@ export function SidebarPreview({
                         )}
 
                         <Group gap={6} wrap="nowrap">
-                          {group.trackingSnapshot?.updateTimeout && (
+                          {isTrackingDelayed(group.trackingSnapshot) && (
                             <Badge variant="light" size="sm" color="yellow">
                               Delayed
                             </Badge>

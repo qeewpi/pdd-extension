@@ -227,7 +227,7 @@ export function useExtensionOrders() {
 
         if (!isPddUrl(activeTab.url)) {
           setExtractStatus(
-            "Open your Pinduoduo orders page first, then scan."
+            "Pinduoduo orders tab isn't open. Click Scan Orders again once the page loads."
           );
           return;
         }
@@ -274,7 +274,7 @@ export function useExtensionOrders() {
 
         if (!targetTab?.id) {
           setExtractStatus(
-            "No Pinduoduo orders tab open. Open it first, then scan."
+            "Pinduoduo orders tab isn't open. Click Scan Orders again once the page loads."
           );
           return;
         }
